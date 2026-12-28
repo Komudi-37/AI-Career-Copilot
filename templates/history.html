@@ -132,6 +132,8 @@
       <button type="submit" class="btn btn-sm">Improve resume</button>
     </form>
 
+    <a href="/report/{{ r.id }}/match" class="btn btn-sm">Match a job post</a>
+
     <a href="/report/{{ r.id }}/cover" class="btn btn-quiet btn-sm">Cover letter</a>
 
     <form method="POST" action="/report/{{ r.id }}/roles" class="inline-form"

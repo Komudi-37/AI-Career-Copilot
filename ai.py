@@ -336,7 +336,7 @@ def write_cover_letter(resume_text, user_goal, company, job_description):
         end = content.rfind("}") + 1
         data = json.loads(content[start:end])
         letter = data.get("letter","").strip()
-        return {"letter": letter, "unsupported": find_unsupported(resume_text, letter)}
+        return {"letter": letter, "unsupported": find_unsupported(resume_text, letter, allowed=f"{company} {user_goal}")}
     except Exception as e:
         return {"letter": "", "error": str(e)}
     

@@ -88,15 +88,9 @@
     {% if r.result.get("skill_evidence", []) %}
     <h3>Skills with Evidence</h3>
     <ul>
-      {% for item in r.result.get("skill_evidence", []) %}
+      {% for e in r.result.get("skill_evidence", []) %}
       <li>
-        <strong>{{ item.skill }}</strong>:
-        {% if item.verified %}
-          <mark class="evidence">"{{ item.evidence }}"</mark>
-        {% else %}
-          <em>"{{ item.evidence }}"</em>
-          <span class="text-muted text-sm">(unverified)</span>
-        {% endif %}
+        {% include "_evidence.html" %}
       </li>
       {% endfor %}
     </ul>

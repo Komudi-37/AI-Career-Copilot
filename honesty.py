@@ -18,10 +18,22 @@ TERM_GROUPS = [
     ("pandas",), ("numpy",), ("scikit-learn", "sklearn"), ("tensorflow",),
     ("pytorch",), ("keras",), ("xgboost",), ("mlflow",), ("spark",),
     ("hadoop",), ("airflow",), ("tableau",), ("power bi", "powerbi"),
-    ("jwt",), ("oauth",), ("figma",), ("jira",),
+    ("jwt",), ("oauth",), ("figma",), ("jira",), ("r",), ("scala",), ("perl",),
+    ("matlab",), ("flutter",), ("svelte",), ("snowflake",), ("databricks",),
+    ("bigquery",), ("redshift",), ("dbt",), ("looker",), ("dynamodb",),
+    ("cassandra",), ("firebase",), ("supabase",), ("oracle",), ("sql server", "mssql"),
+    ("salesforce",), ("sap",), ("langchain",), ("langgraph",), ("openai",),
+    ("hugging face", "huggingface"), ("opencv",), ("streamlit",), ("playwright",),
+    ("postman",),
 ]
 
-NUM_RE = re.compile(r"(?<![A-Za-z0-9.])\d[\d,]*(?:\.\d+)?[kK]?\+?%?")
+# (?<![A-Z]-) skips the number inside a name, such as COVID-19
+NUM_RE = re.compile(r"(?<![A-Za-z0-9.])(?<![A-Z]-)\d[\d,]*(?:\.\d+)?[kK]?\+?%?")
+
+
+def _plain(text):
+    """Use ordinary hyphens and apostrophes, because models often write special ones."""
+    return re.sub(r"[\u2010\u2011]", "-", text or "").replace("\u2019", "'")
 
 
 def _num_key(token):
@@ -77,6 +89,17 @@ IMPLIED_BY = {
 }
 
 
+def _without_tools(text):
+    """Swap every tool we know for a filler word, longest names first."""
+    vendor = r"(?:(?:Apache|Amazon|Google|Microsoft)\s+)?"
+    for term in sorted((name for group in TERM_GROUPS for name in group), key=len, reverse=True):
+        exact = CASE_SENSITIVE_TERMS.get(term)
+        # leave "Chart.js" whole instead of cutting "js" out of it
+        pattern = vendor + r"(?<!\.)" + _term_pattern(exact or term) + r"(?!\.\w)"
+        text = re.sub(pattern, "tool", text, flags=0 if exact else re.IGNORECASE)
+    return text
+
+
 def mentions_skill(text, skill):
     """True if `text` names `skill`, one of its aliases, or a tool that implies it."""
     skill = " ".join(str(skill).split())
@@ -112,11 +135,76 @@ def quote_names_skill(quote, skill):
     return any(mentions_skill(quote, w) for w in words)
 
 
-def find_unsupported(original_resume, new_text):
-    """Return numbers and tools that appear in new_text but not in the original resume."""
-    original = original_resume or ""
+# Capitalised words that are not the name of an employer, product or place
+COMMON_CAPITALS = set("""
+    i i'm i've i'd i'll dear hiring manager team sir madam sincerely regards mr ms mrs dr
+    january february march april may june july august september october november december
+    jan feb mar apr jun jul aug sep sept oct nov dec
+    monday tuesday wednesday thursday friday saturday sunday
+    ai api apis rest restful ci cd ci/cd crud css etl html http https it json kpi kpis ml nlp
+    oop orm qa sdk sdlc sla slas ui ux ui/ux xml yaml gpa cgpa
+""".split())
+
+DEGREE_WORDS = {
+    "bachelor": r"\b(?:B\.?\s?(?:Tech|Sc|E|A|Com|CA)|Bachelor)\b",
+    "master": r"\b(?:M\.?\s?(?:Tech|Sc|E|A|Com|CA|BA)|Master)\b",
+}
+
+WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#&/'\-]*(?:\.[A-Za-z0-9]+)*")
+
+
+def _word_key(word):
+    """Compare "Infosys's" with "Infosys", and "Dashboards" with "Dashboard"."""
+    word = re.sub(r"'s?$", "", word.lower())
+    return re.sub(r"s$", "", word) if len(word) > 3 else word
+
+
+def _new_names(original, new, allowed):
+    """Capitalised names in `new`, such as an employer, that `original` never mentions."""
+    known = {_word_key(w) for w in WORD_RE.findall(f"{original} {allowed}")}
+    known |= {part for w in known for part in re.split(r"[/&\-]", w)}
+    known |= {_word_key(w) for w in COMMON_CAPITALS}
+    for word, pattern in DEGREE_WORDS.items():
+        if re.search(pattern, original):
+            known |= {word, "technology", "science", "engineering", "art", "commerce"}
+
+    names = []
+    for sentence in re.split(r"(?<=[.!?:;])\s+|[\n•]\s*", new):
+        words = list(WORD_RE.finditer(sentence))
+        long_words = [w.group() for w in words if len(w.group()) > 3]
+        # In "Completed Intensive Python Training" capitals mean nothing
+        is_title = len(long_words) > 3 and all(w[0].isupper() for w in long_words)
+
+        previous_end = None
+        for i, match in enumerate(words):
+            word = match.group()
+            has_inner_capital = any(c.isupper() for c in word[1:])
+            looks_like_name = has_inner_capital or (
+                word[0].isupper() and len(word) > 1 and i > 0 and not is_title
+            )
+            parts = [_word_key(p) for p in re.split(r"[/&\-]", word) if p]
+            if (not looks_like_name or _word_key(word) in known
+                    or all(p in known for p in parts)):
+                previous_end = None
+                continue
+            name = re.sub(r"'s?$", "", word)
+            if previous_end is not None and sentence[previous_end:match.start()] == " ":
+                names[-1] += f" {name}"          # "Tata" + "Motors" is one name
+            else:
+                names.append(name)
+            # "Tata Motors' Pune office" holds two names
+            previous_end = match.end() if name == word else None
+    return list(dict.fromkeys(names))
+
+
+def find_unsupported(original_resume, new_text, allowed=""):
+    """Return numbers, tools and names in new_text that the original resume never mentions.
+
+    `allowed` holds names the user typed themselves, such as the company they are applying to.
+    """
+    original = _plain(original_resume)
     # placeholders like [X%] are allowed
-    new = re.sub(r"\[[^\]]*\]", " ", new_text or "")
+    new = re.sub(r"\[[^\]]*\]", " ", _plain(new_text))
 
     flagged, seen = [], set()
 
@@ -134,5 +222,9 @@ def find_unsupported(original_resume, new_text):
             if any(_has_term(original, a) for a in IMPLIED_BY.get(group[0],())):
                 continue
             flagged.append(f"term: {group[0]}")
+
+    # the loop above handled the tools, so only other names are left to find
+    new = _without_tools(new)
+    flagged += [f"name: {name}" for name in _new_names(original, new, _plain(allowed))]
 
     return flagged

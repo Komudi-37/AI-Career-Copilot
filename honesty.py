@@ -3,7 +3,7 @@ import re
 # Each tuple is one tool, with its aliases. A group is "found" if any alias appears.
 TERM_GROUPS = [
     ("python",), ("java",), ("javascript", "js"), ("typescript",), ("kotlin",),
-    ("swift",), ("php",), ("ruby",), ("rust",), ("c++",), ("c#",),
+    ("swift",), ("php",), ("ruby",), ("rust",), ("go", "golang"), ("c++",), ("c#",),
     ("react", "reactjs", "react.js"), ("angular",), ("vue", "vue.js"),
     ("next.js", "nextjs"), ("node", "node.js", "nodejs"), ("express",),
     ("django",), ("flask",), ("fastapi",), ("spring", "spring boot"),
@@ -11,7 +11,7 @@ TERM_GROUPS = [
     ("webpack",), ("jest",), ("cypress",), ("selenium",), ("pytest",), ("junit",),
     ("sql",), ("postgresql", "postgres"), ("mysql",), ("sqlite",), ("mongodb",),
     ("redis",), ("elasticsearch",), ("kafka",), ("rabbitmq",), ("celery",),
-    ("docker",), ("kubernetes", "k8s"), ("helm",), ("terraform",), ("ansible",),
+    ("docker", "dockerized", "dockerised"), ("kubernetes", "k8s"), ("helm",), ("terraform",), ("ansible",),
     ("jenkins",), ("github actions",), ("gitlab",), ("git", "github"),
     ("aws", "amazon web services"), ("azure",), ("gcp", "google cloud"),
     ("nginx",), ("linux",), ("bash",), ("prometheus",), ("grafana",),
@@ -38,9 +38,35 @@ def _num_key(token):
     key = str(int(v)) if v == int(v) else str(round(v, 2))
     return key + "%" if pct else key
 
-def _has_term(text, alias):
-    pattern = r"(?<![A-Za-z0-9])" + re.escape(alias) + r"(?![A-Za-z0-9])"
-    return re.search(pattern, text, re.IGNORECASE) is not None
+# These names are also ordinary words or letters, so their capital letter must match.
+CASE_SENSITIVE_TERMS = {"r": "R", "c": "C", "go": "Go"}
+
+# Ordinary phrases that start with a tool's name: "Spring 2024", "Go-to-market".
+NOT_FOLLOWED_BY = {"spring": r"\s+(?:\d{4}|semester|term)\b", "go": r"-to\b"}
+
+
+def _term_pattern(term, plural=False):
+    """Regex that finds `term` as a whole word, never as part of a longer name."""
+    body = r"[\s\-]+".join(re.escape(word) for word in term.split())
+    if plural:
+        body = re.sub(r"s$", "", body) + "s?"
+    start = r"(?<![A-Za-z0-9])" if term[0].isalnum() else ""
+    end = r"(?![A-Za-z0-9])"
+    if term[-1].isalnum():
+        end += r"(?!\+\+|#)"               # "C" is not "C++" or "C#"
+    if len(term) == 1:
+        start += r"(?<![&\-])"             # "R" is not in "H&R" or "Objective-R"
+        end += r"(?!&|\.\s*[A-Z])"         # nor in "R&D" or the initial in "R. Sharma"
+    if term.lower() in NOT_FOLLOWED_BY:
+        end += f"(?!{NOT_FOLLOWED_BY[term.lower()]})"
+    return start + body + end
+
+
+def _has_term(text, term, plural=False):
+    exact = CASE_SENSITIVE_TERMS.get(term.lower())
+    if exact:
+        return re.search(_term_pattern(exact), text) is not None
+    return re.search(_term_pattern(term, plural), text, re.IGNORECASE) is not None
 
 IMPLIED_BY = {
     "sql": ("postgresql", "postgres", "mysql", "sqlite"),
@@ -49,6 +75,19 @@ IMPLIED_BY = {
     "java": ("spring",),
     "css": ("tailwind", "bootstrap"),
 }
+
+
+def mentions_skill(text, skill):
+    """True if `text` names `skill`, one of its aliases, or a tool that implies it."""
+    skill = " ".join(str(skill).split())
+    if not skill:
+        return False
+    for group in TERM_GROUPS:
+        if skill.lower() in group:
+            names = group + IMPLIED_BY.get(group[0], ())
+            return any(_has_term(text, name) for name in names)
+    # not a tool we know: allow "REST API" to match "REST APIs" and the reverse
+    return _has_term(text, skill, plural=len(skill) > 3)
 
 
 def find_unsupported(original_resume, new_text):
@@ -70,7 +109,7 @@ def find_unsupported(original_resume, new_text):
         in_new = any(_has_term(new, a) for a in group)
         in_old = any(_has_term(original, a) for a in group)
         if in_new and not in_old:
-            if any(_has_term(original,a)for a in IMPLIED_BY.get(group[0],())):
+            if any(_has_term(original, a) for a in IMPLIED_BY.get(group[0],())):
                 continue
             flagged.append(f"term: {group[0]}")
 

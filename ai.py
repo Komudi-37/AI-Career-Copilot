@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 import re
 import statistics
 from concurrent.futures import ThreadPoolExecutor
-from honesty import find_unsupported
+from honesty import find_unsupported, mentions_skill
 
 # List of possible roles for best‑fit scoring
 ROLE_LIST = [
@@ -90,6 +90,15 @@ def verify_evidence(resume_text, items):
         it["verified"] = bool(quote) and quote in resume_norm
         checked.append(it)
     return checked
+
+
+def _split_skills(line):
+    """Turn "Languages: Python, Java | C++" into ["Python", "Java", "C++"]."""
+    line = re.sub(r"^[^:,;|•]{1,40}:\s*", "", line.strip())
+    parts = [p.strip().lstrip("-* ").rstrip(". ") for p in re.split(r"[,;|•]", line)]
+    return [p for p in parts if p]
+
+
 def find_unsupported_skills(resume_text):
     """Skills listed in a SKILLS section that are never mentioned elsewhere in the resume."""
     claimed, body, in_skills = [], [], False
@@ -99,16 +108,17 @@ def find_unsupported_skills(resume_text):
         if m and len(s) < 300:
             in_skills = True
             if m.group(1):
-                claimed += [x.strip() for x in m.group(1).split(",") if x.strip()]
+                claimed += _split_skills(m.group(1))
             continue
         if in_skills and (not s or (s.isupper() and "," not in s)):
             in_skills = False
         if in_skills:
-            claimed += [x.strip() for x in s.split(",") if x.strip()]
+            claimed += _split_skills(s)
         else:
             body.append(s)
-    body_text = " ".join(body).lower()
-    return [c for c in dict.fromkeys(claimed) if c.lower() not in body_text]
+    body_text = "\n".join(body)
+    return [c for c in dict.fromkeys(claimed) if not mentions_skill(body_text, c)]
+
 
 def analyze_resume(resume_text, user_goal):
     prompt = f"""

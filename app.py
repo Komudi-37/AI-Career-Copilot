@@ -1,7 +1,9 @@
 import os
 import secrets
 import hashlib
+import hmac
 import re
+import threading
 from sqlalchemy import func
 from werkzeug.middleware.proxy_fix import ProxyFix
 from datetime import datetime, timedelta
@@ -10,6 +12,7 @@ from flask_limiter.util import get_remote_address
 from flask import Flask, render_template, request, redirect, session
 from db import engine, Base, SessionLocal
 from ai import analyze_resume ,analyze_resume_range, improve_resume , write_cover_letter, find_best_roles
+import mailer
 import models
 import json
 from flask_wtf.csrf import CSRFProtect
@@ -58,6 +61,25 @@ limiter = Limiter(
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
+def _password_stamp(user):
+    """A code that changes whenever the user's password changes."""
+    return hmac.new(app.secret_key.encode(), user.password.encode(), hashlib.sha256).hexdigest()
+
+
+@app.before_request
+def end_old_logins():
+    """Log out anyone whose password has changed, or whose account is gone, since they logged in."""
+    if "user" not in session or request.endpoint == "static":
+        return
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        if not user or not hmac.compare_digest(session.get("stamp", ""), _password_stamp(user)):
+            session.clear()
+    finally:
+        db.close()
+
+
 # Home
 @app.route("/")
 def home():
@@ -100,12 +122,20 @@ def login():
             if user and check_password_hash(user.password, password):
                 session.clear()                 # drop any old session data
                 session["user"] = user.email
+                session["stamp"] = _password_stamp(user)
                 session.permanent = True        # applies the 12-hour lifetime
                 return redirect("/dashboard")
             return render_template("login.html", error="Invalid email or password")
         return render_template("login.html")
     finally:
         db.close()
+
+
+def _send_reset_email(to, token):
+    try:
+        mailer.send_reset_email(to, token)
+    except Exception as e:
+        print(f"Password reset email failed: {type(e).__name__}: {e}")
 
 
 def _hash_token(token):
@@ -117,24 +147,29 @@ def _hash_token(token):
 def forgot():
     message = None
     if request.method == "POST":
-        email = (request.form.get("email") or "").strip()
+        email = (request.form.get("email") or "").strip().lower()
         db = SessionLocal()
         try:
-            user = db.query(models.User).filter_by(email=email).first()
+            user = db.query(models.User).filter(func.lower(models.User.email) == email).first()
             if user:
                 token = secrets.token_urlsafe(32)
                 user.reset_token_hash = _hash_token(token)
                 user.reset_expires = datetime.utcnow() + timedelta(minutes=30)
                 db.commit()
-                # DEVELOPMENT ONLY: replace this print with sending an email
-                if os.getenv("FLASK_DEBUG") == "1":
+                if mailer.is_configured():
+                    # in the background, so the response time doesn't reveal which accounts exist
+                    threading.Thread(target=_send_reset_email, args=(user.email, token)).start()
+                elif os.getenv("FLASK_DEBUG") == "1":
                     print(f"\nPASSWORD RESET LINK for {email}:\nhttp://127.0.0.1:5000/reset/{token}\n")
         finally:
             db.close()
         # same message whether or not the account exists
-        message = ("If that email has an account, a reset link has been created."
-                   if os.getenv("FLASK_DEBUG") == "1"
-                   else "Password reset by email is not available yet. Please contact the site owner.")
+        if mailer.is_configured():
+            message = "If that email has an account, a reset link is on its way. It works for 30 minutes."
+        elif os.getenv("FLASK_DEBUG") == "1":
+            message = "If that email has an account, a reset link has been created."
+        else:
+            message = "Password reset by email is not available yet. Please contact the site owner."
     return render_template("forgot.html", message=message)
 
 
@@ -150,9 +185,9 @@ def reset_password(token):
         if request.method == "POST":
             password = request.form.get("password") or ""
             confirm = request.form.get("confirm") or ""
-            if len(password) < 6:
+            if len(password) < 8:
                 return render_template("reset.html", invalid=False,
-                                       error="Use at least 6 characters.")
+                                       error="Use at least 8 characters.")
             if password != confirm:
                 return render_template("reset.html", invalid=False,
                                        error="The two passwords do not match.")

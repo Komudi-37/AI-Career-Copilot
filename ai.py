@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 import re
 import statistics
 from concurrent.futures import ThreadPoolExecutor
-from honesty import find_unsupported, mentions_skill, quote_names_skill
+from honesty import TERM_GROUPS, find_unsupported, mentions_skill, quote_names_skill
 
 # List of possible roles for best‑fit scoring
 ROLE_LIST = [
@@ -125,6 +125,12 @@ _LABEL = (r"(?:(?:programming|scripting|web|cloud|data|developer|development|tes
 SKILL_LABEL_RE = re.compile(rf"{_LABEL}(?:\s*(?:&|and|/|,)\s*{_LABEL})*", re.I)
 
 
+def _is_capitals_heading(line):
+    """True for "VOLUNTEERING", but not for a skill that is written in capitals, such as "HTML"."""
+    is_tool = any(line.lower() in group for group in TERM_GROUPS)
+    return line.isupper() and "," not in line and not is_tool
+
+
 def _split_skills(line):
     """Turn "Languages: Python, Java | C++" into ["Python", "Java", "C++"]."""
     line = re.sub(r"^[^:,;|•]{1,40}:\s*", "", line.strip())
@@ -145,7 +151,7 @@ def _split_resume(resume_text):
             if m.group(1):
                 claimed += _split_skills(m.group(1))
             continue
-        if in_skills and (not s or (s.isupper() and "," not in s) or OTHER_HEADING_RE.match(s)):
+        if in_skills and (not s or _is_capitals_heading(s) or OTHER_HEADING_RE.match(s)):
             in_skills = False
         if in_skills:
             claimed += _split_skills(s)

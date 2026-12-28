@@ -118,9 +118,18 @@ OTHER_HEADING_RE = re.compile(
 )
 
 
+# A label on its own line, such as "Languages" in a skills table, is not a skill
+_LABEL = (r"(?:(?:programming|scripting|web|cloud|data|developer|development|testing|soft|technical|other)\s+)?"
+          r"(?:languages?|frameworks?|librar(?:y|ies)|tools?|databases?|platforms?|technologies|"
+          r"skills|operating systems?)")
+SKILL_LABEL_RE = re.compile(rf"{_LABEL}(?:\s*(?:&|and|/|,)\s*{_LABEL})*", re.I)
+
+
 def _split_skills(line):
     """Turn "Languages: Python, Java | C++" into ["Python", "Java", "C++"]."""
     line = re.sub(r"^[^:,;|•]{1,40}:\s*", "", line.strip())
+    if SKILL_LABEL_RE.fullmatch(line.strip()):
+        return []
     parts = [p.strip().lstrip("-* ").rstrip(". ") for p in re.split(r"[,;|•]", line)]
     return [p for p in parts if p]
 

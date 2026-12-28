@@ -9,7 +9,7 @@ URL_RE = re.compile(
 PHONE_RE = re.compile(r"\(?\+?\d[\d ().\-\t]{7,}\d")
 
 # tech names that look like domains; add more if you see them turn into [LINK]
-SAFE_DOMAINS = {"socket.io"}
+SAFE_DOMAINS = {"socket.io", "asp.net", "ado.net", "vb.net"}
 
 
 def _url_sub(m):

@@ -12,6 +12,7 @@ from flask_limiter.util import get_remote_address
 from flask import Flask, render_template, request, redirect, session
 from db import engine, Base, SessionLocal
 from ai import analyze_resume ,analyze_resume_range, improve_resume , write_cover_letter, find_best_roles
+from job_match import match_job
 import mailer
 import models
 import json
@@ -251,6 +252,7 @@ def dashboard():
         return redirect("/login")
 
     result = None
+    report_id = None
     if request.method == "POST":
         user_goal = request.form.get("role")
         resume_text = request.form.get("resume")
@@ -290,6 +292,7 @@ def dashboard():
                         )
                         db.add(report)
                         db.commit()
+                        report_id = report.id
                     finally:
                         db.close()
             except Exception as e:
@@ -297,7 +300,7 @@ def dashboard():
                 traceback.print_exc()
                 result = {"error": f"AI error: {e}"}
 
-    return render_template("dashboard.html", user=session["user"], result=result)
+    return render_template("dashboard.html", user=session["user"], result=result, report_id=report_id)
 
 # History
 @app.route("/history")
@@ -475,6 +478,34 @@ def cover_letter(report_id):
 
     return render_template("cover.html", report_id=report_id, goal=goal,
                            company=company, letter=letter)
+
+@app.route("/report/<int:report_id>/match", methods=["GET", "POST"])
+@limiter.limit("10 per hour", key_func=user_or_ip, methods=["POST"])
+def job_match(report_id):
+    if "user" not in session:
+        return redirect("/login")
+
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        r = db.query(models.Reports).filter_by(id=report_id, user_id=user.id).first()
+        if not r:
+            return redirect("/history")
+        resume_text = r.resume_text or ""
+        goal = r.goal or "Not recorded"
+    finally:
+        db.close()
+
+    match = None
+    jd = ""
+    if request.method == "POST":
+        jd = (request.form.get("jd") or "").strip()
+        if jd:
+            match = match_job(resume_text, redact_text(jd))
+        else:
+            match = {"error": "Paste the job post first."}
+
+    return render_template("match.html", report_id=report_id, goal=goal, jd=jd, match=match)
 
 @app.route("/report/<int:report_id>/roles", methods=["POST"])
 @limiter.limit("5 per hour", key_func=user_or_ip)

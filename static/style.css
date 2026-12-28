@@ -830,6 +830,19 @@ details[open] { padding-bottom: 0.5rem; }
   margin: 0;
 }
 
+/* ── 21b. Job match ───────────────────────────────────────── */
+.match-counts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.match-list { list-style: none; padding: 0; }
+.match-item { padding: 0.9rem 0; margin: 0; border-top: 1px solid var(--glass-border); overflow-wrap: anywhere; }
+.match-item p { margin: 0.35rem 0 0; }
+.match-tag {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+}
+
 /* ── 22. Misc utility ─────────────────────────────────────── */
 .inline-form { display: inline; margin: 0; }
 .flex        { display: flex; }

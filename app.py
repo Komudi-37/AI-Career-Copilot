@@ -11,8 +11,6 @@ from flask import Flask, render_template, request, redirect, session
 from db import engine, Base, SessionLocal
 from ai import analyze_resume ,analyze_resume_range, improve_resume , write_cover_letter, find_best_roles
 import models
-import PyPDF2
-import docx
 import json
 from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
@@ -24,6 +22,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, ListFlowable, ListItem
 from privacy import redact_text
+from resume_files import ResumeFileError, read_resume
 load_dotenv()
 app = Flask(__name__)
 # Load environment variables; fails loudly if missing
@@ -223,23 +222,12 @@ def dashboard():
         file = request.files.get("file")
 
         if file and file.filename != "":
-            if file.filename.lower().endswith(".pdf"):
-                try:
-                    pdf_reader = PyPDF2.PdfReader(file)
-                    if len(pdf_reader.pages) > 10:
-                        raise ValueError("PDF has more than 10 pages")
-                    text = ""
-                    for page in pdf_reader.pages:
-                        text += page.extract_text() or ""
-                    resume_text = text
-                except Exception as e:
-                    result = {"error": f"PDF error: {e}"}
-            elif file.filename.lower().endswith(".docx"):
-                try:
-                    d = docx.Document(file)
-                    resume_text = "\n".join(p.text for p in d.paragraphs)
-                except Exception as e:
-                    result = {"error": f"Docx error: {e}"}
+            try:
+                resume_text = read_resume(file, file.filename)
+            except ResumeFileError as e:
+                result = {"error": str(e)}
+        elif not (resume_text or "").strip():
+            result = {"error": "Paste your resume text or upload a PDF or DOCX file."}
 
         if resume_text and user_goal and not result:
             try:

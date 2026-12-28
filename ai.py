@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 import re
 import statistics
 from concurrent.futures import ThreadPoolExecutor
-from honesty import find_unsupported, mentions_skill
+from honesty import find_unsupported, mentions_skill, quote_names_skill
 
 # List of possible roles for best‑fit scoring
 ROLE_LIST = [
@@ -80,16 +80,42 @@ def _norm(s):
 
 
 def verify_evidence(resume_text, items):
-    """Mark each evidence quote as verified if it really appears in the resume."""
+    """Check each evidence quote against the resume.
+
+    "verified" means the quote really appears in the resume.
+    "status" says what it proves:
+      proven       it is outside the skills list and names the skill
+      not_named    it is real, but does not mention the skill
+      skills_list  it only repeats the skills list, which is a claim and not proof
+      not_found    it is not in the resume
+    """
     resume_norm = _norm(resume_text)
+    body_norm = _norm(_split_resume(resume_text)[1])
     checked = []
     for it in items or []:
         if not isinstance(it, dict):
             continue
         quote = _norm(it.get("evidence", ""))
         it["verified"] = bool(quote) and quote in resume_norm
+        if not it["verified"]:
+            it["status"] = "not_found"
+        elif quote not in body_norm:
+            it["status"] = "skills_list"
+        elif not quote_names_skill(str(it["evidence"]), it.get("skill", "")):
+            it["status"] = "not_named"
+        else:
+            it["status"] = "proven"
         checked.append(it)
     return checked
+
+
+# A heading such as "Work Experience" ends the skills section, even without a blank line
+OTHER_HEADING_RE = re.compile(
+    r"^(?:(?:work|professional|academic|personal|key)\s+)?"
+    r"(?:experience|employment|work history|internships?|projects?|education|"
+    r"certifications?|achievements|awards|summary|profile|interests)\s*:?$",
+    re.I,
+)
 
 
 def _split_skills(line):
@@ -99,8 +125,8 @@ def _split_skills(line):
     return [p for p in parts if p]
 
 
-def find_unsupported_skills(resume_text):
-    """Skills listed in a SKILLS section that are never mentioned elsewhere in the resume."""
+def _split_resume(resume_text):
+    """Return (skills claimed in the SKILLS section, all the other text)."""
     claimed, body, in_skills = [], [], False
     for line in resume_text.splitlines():
         s = line.strip()
@@ -110,14 +136,19 @@ def find_unsupported_skills(resume_text):
             if m.group(1):
                 claimed += _split_skills(m.group(1))
             continue
-        if in_skills and (not s or (s.isupper() and "," not in s)):
+        if in_skills and (not s or (s.isupper() and "," not in s) or OTHER_HEADING_RE.match(s)):
             in_skills = False
         if in_skills:
             claimed += _split_skills(s)
         else:
             body.append(s)
-    body_text = "\n".join(body)
-    return [c for c in dict.fromkeys(claimed) if not mentions_skill(body_text, c)]
+    return claimed, "\n".join(body)
+
+
+def find_unsupported_skills(resume_text):
+    """Skills listed in a SKILLS section that are never mentioned elsewhere in the resume."""
+    claimed, body = _split_resume(resume_text)
+    return [c for c in dict.fromkeys(claimed) if not mentions_skill(body, c)]
 
 
 def analyze_resume(resume_text, user_goal):

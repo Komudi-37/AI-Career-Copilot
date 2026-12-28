@@ -90,6 +90,28 @@ def mentions_skill(text, skill):
     return _has_term(text, skill, plural=len(skill) > 3)
 
 
+# Words that say little on their own: "API development" is about APIs, not "development"
+GENERIC_WORDS = {
+    "and", "basics", "design", "development", "engineering", "experience", "for", "framework",
+    "frameworks", "in", "management", "of", "programming", "skills", "systems", "the", "tools",
+    "using", "with",
+}
+
+
+def quote_names_skill(quote, skill):
+    """True if an evidence quote actually mentions the skill it is meant to prove."""
+    skill = str(skill)
+    if mentions_skill(quote, skill):
+        return True
+    # "Python (FastAPI)" or "Docker/Kubernetes": every tool we know must be in the quote
+    known = [group[0] for group in TERM_GROUPS if any(_has_term(skill, name) for name in group)]
+    if known:
+        return all(mentions_skill(quote, name) for name in known)
+    # "REST API design": one word that carries meaning is enough
+    words = [w for w in re.findall(r"[A-Za-z0-9+#.]+", skill) if w.lower() not in GENERIC_WORDS]
+    return any(mentions_skill(quote, w) for w in words)
+
+
 def find_unsupported(original_resume, new_text):
     """Return numbers and tools that appear in new_text but not in the original resume."""
     original = original_resume or ""

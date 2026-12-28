@@ -67,13 +67,7 @@
   <ul>
     {% for e in result.skill_evidence %}
     <li>
-      <strong>{{ e.get("skill", "") }}</strong>:
-      {% if e.get("verified") %}
-        <mark class="evidence">"{{ e.get("evidence", "") }}"</mark>
-      {% else %}
-        <em>"{{ e.get("evidence", "") }}"</em>
-        <span class="text-muted text-sm">(quote could not be verified)</span>
-      {% endif %}
+      {% include "_evidence.html" %}
     </li>
     {% endfor %}
   </ul>

@@ -1,0 +1,13 @@
+{# One evidence item `e`. Reports saved before `status` existed only have `verified`. #}
+{% set status = e.get("status") or ("proven" if e.get("verified") else "not_found") %}
+<strong>{{ e.get("skill", "") }}</strong>:
+{% if status == "proven" %}
+  <mark class="evidence">"{{ e.get("evidence", "") }}"</mark>
+{% else %}
+  <em>"{{ e.get("evidence", "") }}"</em>
+  <span class="text-muted text-sm">
+    {%- if status == "not_named" %}(in your resume, but it doesn't mention this skill)
+    {%- elif status == "skills_list" %}(only from your skills list, so it isn't proof)
+    {%- else %}(quote could not be verified){% endif -%}
+  </span>
+{% endif %}

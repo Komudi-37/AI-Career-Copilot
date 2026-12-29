@@ -33,7 +33,7 @@ def analyse(client, monkeypatch, reply=AI_REPLY):
 
 
 def test_pages_need_a_login(client):
-    for path in ("/dashboard", "/history", "/privacy", "/report/1/pdf"):
+    for path in ("/dashboard", "/history", "/report/1/pdf"):
         response = client.get(path)
         assert response.status_code == 302
         assert response.location == "/login"

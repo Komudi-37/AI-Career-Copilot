@@ -14,12 +14,13 @@
     <li>Your practice interviews: the questions, your answers with the same details removed, and the feedback.</li>
   </ul>
   <p class="text-secondary mt-sm">
-    Your resume text, job posts and interview answers are sent to an AI service to produce the results. Contact details are
+    Your resume text, job posts and interview answers are sent to an AI service, Groq, to produce the results. Contact details are
     removed first, but names, employers and schools are not, so avoid pasting anything
     you would not want processed.
   </p>
 </div>
 
+{% if session.get("user") %}
 <div class="card">
   <h3>Delete all my reports</h3>
   <p class="text-muted text-sm">This removes all analysis results, saved job matches and practice interviews but keeps your account.</p>
@@ -41,5 +42,8 @@
     <button type="submit" class="btn btn-danger btn-sm" style="margin-top:0.75rem;">Delete my account</button>
   </form>
 </div>
+{% else %}
+<p class="text-secondary">You can delete your reports or your whole account at any time from this page after you log in.</p>
+{% endif %}
 
 {% endblock %}

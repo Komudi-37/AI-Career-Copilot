@@ -9,6 +9,10 @@ Werkzeug==3.1.9
 # Database
 SQLAlchemy==2.1.10
 PyMySQL==1.2.4
+certifi==2026.11.20
+
+# Web server for the hosted site. Windows can't run it: use "python app.py" there.
+gunicorn==27.0.1; sys_platform != "win32"
 
 # Settings and calls to the Groq API
 python-dotenv==1.2.5

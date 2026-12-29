@@ -16,7 +16,8 @@ _db_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows kee
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_dir.name}/test.db"
 os.environ["SECRET_KEY"] = "only-for-tests"
 os.environ["GROQ_API_KEY"] = "only-for-tests"
-for name in ("FLASK_DEBUG", "COOKIE_SECURE", "TRUST_PROXY", "RATELIMIT_STORAGE_URI", "SMTP_HOST"):
+for name in ("FLASK_DEBUG", "COOKIE_SECURE", "TRUST_PROXY", "RATELIMIT_STORAGE_URI", "SMTP_HOST",
+             "RENDER", "AI_DAILY_LIMIT"):
     os.environ.pop(name, None)
 
 import pytest

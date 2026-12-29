@@ -1,9 +1,12 @@
 """Turns an uploaded PDF or DOCX resume into plain text."""
+import zipfile
+
 import docx
 import pypdf
 from docx.table import Table
 
 MAX_PDF_PAGES = 10
+MAX_DOCX_BYTES = 50 * 1024 * 1024     # a DOCX is a zip: a tiny file can unpack to gigabytes
 MIN_LETTERS = 30      # fewer than this means the file holds no usable text
 
 
@@ -49,6 +52,10 @@ def _read_pdf(file):
 
 
 def _read_docx(file):
+    with zipfile.ZipFile(file) as z:
+        if sum(part.file_size for part in z.infolist()) > MAX_DOCX_BYTES:
+            raise ResumeFileError("This file is too large. Remove its pictures, or paste your resume text instead.")
+    file.seek(0)
     return "\n".join(_docx_lines(docx.Document(file)))
 
 

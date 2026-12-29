@@ -47,14 +47,34 @@ app.config.update(
 
 csrf = CSRFProtect(app)
 # Rate limiting (in-memory storage: fine for development)
+def client_ip():
+    """The visitor's address, used to count requests."""
+    # Render sits behind Cloudflare, which overwrites this header with the real address. Without it,
+    # all visitors would share a few proxy addresses, and so share one rate limit.
+    if os.getenv("RENDER"):
+        return request.headers.get("CF-Connecting-IP") or get_remote_address()
+    return get_remote_address()
+
+
 def user_or_ip():
-    return session.get("user") or get_remote_address()
+    return session.get("user") or client_ip()
 
 limiter = Limiter(
-    key_func=get_remote_address,
+    key_func=client_ip,
     app=app,
     default_limits=[],
     storage_uri=os.getenv("RATELIMIT_STORAGE_URI","memory://"),
+)
+
+# The Groq plan has one daily allowance for the whole site, so nobody may use it all up.
+# "Score range" asks the AI three times, so it counts as three.
+ai_daily_limit = limiter.shared_limit(
+    f"{int(os.getenv('AI_DAILY_LIMIT') or 1000)} per day",
+    scope="ai",
+    key_func=user_or_ip,
+    methods=["POST"],
+    cost=lambda: 3 if request.form.get("range") else 1,
+    error_message="You have used all your AI checks for today. Please try again tomorrow.",
 )
 
 # Create database tables
@@ -112,6 +132,12 @@ def _saved_matches(db, *conditions):
     } for m in rows]
 
 
+@app.route("/healthz")
+def healthz():
+    """The host calls this to see that the app is running."""
+    return "ok"
+
+
 # Home
 @app.route("/")
 def home():
@@ -120,7 +146,7 @@ def home():
     return redirect("/login")
 
 @app.route("/signup", methods=["GET", "POST"])
-@limiter.limit("5 per hour", methods=["POST"])
+@limiter.limit("20 per hour", methods=["POST"])     # people on one college network share an address
 def signup():
     db = SessionLocal()
     try:
@@ -235,8 +261,7 @@ def reset_password(token):
 
 @app.route("/privacy")
 def privacy():
-    if "user" not in session:
-        return redirect("/login")
+    # open to everyone, so people can read it before they sign up
     return render_template("privacy.html", error=None)
 
 
@@ -278,6 +303,7 @@ def delete_account():
 # Dashboard
 @app.route("/dashboard", methods=["GET", "POST"])
 @limiter.limit("12 per hour", key_func=user_or_ip, methods=["POST"] , cost=lambda: 3 if request.form.get("range") else 1)
+@ai_daily_limit
 def dashboard():
     if "user" not in session:
         return redirect("/login")
@@ -450,6 +476,7 @@ def _only_in_first(first, second):
 
 @app.route("/report/<int:report_id>/improve", methods=["POST"])
 @limiter.limit("5 per hour", key_func=user_or_ip)
+@ai_daily_limit
 def improve_report(report_id):
     if "user" not in session:
         return redirect("/login")
@@ -470,6 +497,7 @@ def improve_report(report_id):
 
 @app.route("/report/<int:report_id>/cover", methods=["GET", "POST"])
 @limiter.limit("5 per hour", key_func=user_or_ip, methods=["POST"])
+@ai_daily_limit
 def cover_letter(report_id):
     if "user" not in session:
         return redirect("/login")
@@ -497,6 +525,7 @@ def cover_letter(report_id):
 
 @app.route("/report/<int:report_id>/match", methods=["GET", "POST"])
 @limiter.limit("10 per hour", key_func=user_or_ip, methods=["POST"])
+@ai_daily_limit
 def job_match(report_id):
     if "user" not in session:
         return redirect("/login")
@@ -690,6 +719,7 @@ def interviews():
 
 @app.route("/match/<int:match_id>/interview", methods=["POST"])
 @limiter.limit("10 per hour", key_func=user_or_ip)
+@ai_daily_limit
 def start_interview(match_id):
     if "user" not in session:
         return redirect("/login")
@@ -764,6 +794,7 @@ def _save_question(interview_id, question):
 
 @app.route("/interview/<int:interview_id>/answer", methods=["POST"])
 @limiter.limit("40 per hour", key_func=user_or_ip)
+@ai_daily_limit
 def answer_question(interview_id):
     if "user" not in session:
         return redirect("/login")
@@ -822,6 +853,7 @@ def delete_interview(interview_id):
 
 @app.route("/report/<int:report_id>/roles", methods=["POST"])
 @limiter.limit("5 per hour", key_func=user_or_ip)
+@ai_daily_limit
 def best_roles(report_id):
     if "user" not in session:
         return redirect("/login")
@@ -899,7 +931,7 @@ def logout():
 def too_many_requests(e):
     return render_template(
         "error.html",
-        message="Too many requests. Please wait a bit and try again.",
+        message=e.limit.error_message or "Too many requests. Please wait a bit and try again.",
     ), 429
     
 from flask_wtf.csrf import CSRFError

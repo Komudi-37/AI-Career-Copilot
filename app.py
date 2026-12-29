@@ -13,6 +13,7 @@ from flask import Flask, render_template, request, redirect, session
 from db import engine, Base, SessionLocal
 from ai import analyze_resume ,analyze_resume_range, improve_resume , write_cover_letter, find_best_roles
 from job_match import MAX_JOB_CHARS, match_job
+import interview
 import mailer
 import models
 import json
@@ -81,8 +82,15 @@ def end_old_logins():
 def _delete_reports(db, *conditions):
     """Delete the reports that fit the conditions, and the job matches saved with them."""
     ids = [row.id for row in db.query(models.Reports.id).filter(*conditions)]
-    db.query(models.JobMatch).filter(models.JobMatch.report_id.in_(ids)).delete()
+    _delete_matches(db, models.JobMatch.report_id.in_(ids))
     db.query(models.Reports).filter(models.Reports.id.in_(ids)).delete()
+
+
+def _delete_matches(db, *conditions):
+    """Delete the job matches that fit the conditions, and their practice interviews."""
+    ids = [row.id for row in db.query(models.JobMatch.id).filter(*conditions)]
+    db.query(models.Interview).filter(models.Interview.match_id.in_(ids)).delete()
+    db.query(models.JobMatch).filter(models.JobMatch.id.in_(ids)).delete()
 
 
 def _saved_matches(db, *conditions):
@@ -562,7 +570,7 @@ def delete_match(match_id):
         if not row:
             return redirect("/history")
         report_id = row.report_id
-        db.delete(row)
+        _delete_matches(db, models.JobMatch.id == match_id)
         db.commit()
     finally:
         db.close()
@@ -595,6 +603,200 @@ def skill_tracker():
     counts = {s: sum(t["status"] == s for t in skills) for s in ("proven", "claimed", "missing")}
     return render_template("skills.html", reports=reports, report=report, skills=skills,
                            counts=counts, has_matches=bool(matches))
+
+
+def _interviews(db, *conditions):
+    """Practice interviews that fit the conditions, newest first, ready for a template."""
+    rows = (
+        db.query(models.Interview, models.JobMatch, models.Reports)
+        .join(models.JobMatch, models.JobMatch.id == models.Interview.match_id)
+        .join(models.Reports, models.Reports.id == models.JobMatch.report_id)
+        .filter(*conditions)
+        .order_by(models.Interview.id.desc())
+        .all()
+    )
+    found = []
+    for row, match, report in rows:
+        questions = json.loads(row.questions)
+        found.append({
+            "id": row.id,
+            "match_id": match.id,
+            "job_title": match.job_title or "Untitled job",
+            "job_text": match.job_text or "",
+            "resume_text": report.resume_text or "",
+            "created_at": row.created_at,
+            "questions": questions,
+            "summary": interview.summary(questions),
+        })
+    return found
+
+
+def _my_interview(interview_id):
+    """One of the logged-in user's own interviews, or None."""
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        found = _interviews(db, models.Interview.id == interview_id, models.Reports.user_id == user.id)
+        return found[0] if found else None
+    finally:
+        db.close()
+
+
+def _show_interviews(error=None):
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        matches = _saved_matches(db, models.Reports.user_id == user.id)
+        past = _interviews(db, models.Reports.user_id == user.id)
+        newest = (
+            db.query(models.Reports.id)
+            .filter_by(user_id=user.id)
+            .order_by(models.Reports.id.desc())
+            .first()
+        )
+    finally:
+        db.close()
+    return render_template("interviews.html", matches=matches, past=past, error=error,
+                           newest_report=newest.id if newest else None)
+
+
+@app.route("/interviews")
+def interviews():
+    if "user" not in session:
+        return redirect("/login")
+    return _show_interviews()
+
+
+@app.route("/match/<int:match_id>/interview", methods=["POST"])
+@limiter.limit("10 per hour", key_func=user_or_ip)
+def start_interview(match_id):
+    if "user" not in session:
+        return redirect("/login")
+
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        # only your own matches
+        found = _saved_matches(db, models.JobMatch.id == match_id, models.Reports.user_id == user.id)
+        if not found:
+            return redirect("/interviews")
+        m = found[0]
+        resume_text = db.get(models.Reports, m["report_id"]).resume_text or ""
+        asked = [q["asked_as"] for past in _interviews(db, models.Interview.match_id == match_id)
+                 for q in past["questions"]]
+    finally:
+        db.close()
+
+    new = interview.write_questions(resume_text, m["job_text"], m["result"], asked)
+    if new.get("error"):
+        return _show_interviews(error=new["error"])
+
+    db = SessionLocal()
+    try:
+        # the match may have been deleted while the AI was writing
+        if not db.get(models.JobMatch, match_id):
+            return redirect("/interviews")
+        row = models.Interview(
+            match_id=match_id,
+            questions=json.dumps(new["questions"]),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+        db.add(row)
+        db.commit()
+        return redirect(f"/interview/{row.id}")
+    finally:
+        db.close()
+
+
+@app.route("/interview/<int:interview_id>")
+def open_interview(interview_id):
+    if "user" not in session:
+        return redirect("/login")
+    found = _my_interview(interview_id)
+    if not found:
+        return redirect("/interviews")
+    return render_template("interview.html", i=found, now=interview.current(found["questions"]),
+                           max_chars=interview.MAX_ANSWER_CHARS)
+
+
+def _asked_now(questions):
+    """True if the form was for the question that is open now, not one already answered."""
+    now = interview.current(questions)
+    return (now is not None and request.form.get("question", type=int) == now
+            and request.form.get("turn", type=int) == len(questions[now]["turns"]))
+
+
+def _save_question(interview_id, question):
+    """Save the open question of an interview, unless it was answered in the meantime."""
+    db = SessionLocal()
+    try:
+        row = db.get(models.Interview, interview_id, with_for_update=True)
+        if row:
+            questions = json.loads(row.questions)
+            if _asked_now(questions):
+                questions[interview.current(questions)] = question
+                row.questions = json.dumps(questions)
+                db.commit()
+    finally:
+        db.close()
+
+
+@app.route("/interview/<int:interview_id>/answer", methods=["POST"])
+@limiter.limit("40 per hour", key_func=user_or_ip)
+def answer_question(interview_id):
+    if "user" not in session:
+        return redirect("/login")
+    found = _my_interview(interview_id)
+    if not found:
+        return redirect("/interviews")
+    questions = found["questions"]
+    if not _asked_now(questions):
+        return redirect(f"/interview/{interview_id}")
+
+    now = interview.current(questions)
+    typed = (request.form.get("answer") or "").replace("\r\n", "\n").strip()[:interview.MAX_ANSWER_CHARS]
+    error = None
+    if not typed:
+        error = "Type an answer first, or skip this question."
+    else:
+        try:
+            checked = interview.add_answer(
+                questions[now], redact_text(typed), found["resume_text"], found["job_text"])
+        except Exception as e:
+            app.logger.exception("Could not check an interview answer")
+            error = f"Your answer couldn't be checked, so it isn't saved yet. Try again in a moment. ({e})"
+    if error:
+        return render_template("interview.html", i=found, now=now, error=error, typed=typed,
+                               max_chars=interview.MAX_ANSWER_CHARS)
+
+    _save_question(interview_id, checked)
+    return redirect(f"/interview/{interview_id}#feedback")
+
+
+@app.route("/interview/<int:interview_id>/skip", methods=["POST"])
+def skip_question(interview_id):
+    if "user" not in session:
+        return redirect("/login")
+    found = _my_interview(interview_id)
+    if not found:
+        return redirect("/interviews")
+    if _asked_now(found["questions"]):
+        _save_question(interview_id, interview.skip(found["questions"][interview.current(found["questions"])]))
+    return redirect(f"/interview/{interview_id}#question")
+
+
+@app.route("/interview/<int:interview_id>/delete", methods=["POST"])
+def delete_interview(interview_id):
+    if "user" not in session:
+        return redirect("/login")
+    if _my_interview(interview_id):
+        db = SessionLocal()
+        try:
+            db.query(models.Interview).filter_by(id=interview_id).delete()
+            db.commit()
+        finally:
+            db.close()
+    return redirect("/interviews")
 
 
 @app.route("/report/<int:report_id>/roles", methods=["POST"])

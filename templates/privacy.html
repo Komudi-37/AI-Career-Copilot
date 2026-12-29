@@ -11,19 +11,20 @@
     <li>Your resume text <strong>after</strong> emails, phone numbers and links are removed.</li>
     <li>The analysis results for each report.</li>
     <li>Job posts you check, with the same details removed, and the results of each match.</li>
+    <li>Your practice interviews: the questions, your answers with the same details removed, and the feedback.</li>
   </ul>
   <p class="text-secondary mt-sm">
-    Your resume text is sent to an AI service to produce the analysis. Contact details are
-    removed first, but your name, employers and schools are not, so avoid pasting anything
+    Your resume text, job posts and interview answers are sent to an AI service to produce the results. Contact details are
+    removed first, but names, employers and schools are not, so avoid pasting anything
     you would not want processed.
   </p>
 </div>
 
 <div class="card">
   <h3>Delete all my reports</h3>
-  <p class="text-muted text-sm">This removes all analysis results and saved job matches but keeps your account.</p>
+  <p class="text-muted text-sm">This removes all analysis results, saved job matches and practice interviews but keeps your account.</p>
   <form method="POST" action="/privacy/delete-reports"
-        onsubmit="return confirm('Delete ALL your reports and saved job matches? This cannot be undone.');">
+        onsubmit="return confirm('Delete ALL your reports, saved job matches and practice interviews? This cannot be undone.');">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="btn btn-danger btn-sm" style="margin-top:0.75rem;">Delete all reports</button>
   </form>

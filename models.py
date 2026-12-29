@@ -34,3 +34,13 @@ class JobMatch(Base):
     # quotes from the post and resume can add up to more than MySQL's 64 KB TEXT
     result = Column(Text().with_variant(MEDIUMTEXT(), "mysql"))
     created_at = Column(DateTime)    # UTC
+
+
+class Interview(Base):
+    """One practice interview for a saved job match. interview.py describes what `questions` holds."""
+    __tablename__ = "interviews"
+
+    id = Column(Integer, primary_key=True)
+    match_id = Column(Integer, ForeignKey("job_matches.id", ondelete="CASCADE"), nullable=False, index=True)
+    questions = Column(Text().with_variant(MEDIUMTEXT(), "mysql"), nullable=False)
+    created_at = Column(DateTime)    # UTC

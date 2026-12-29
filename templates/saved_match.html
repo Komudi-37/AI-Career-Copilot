@@ -18,13 +18,14 @@
 </div>
 
 <div class="report-actions">
-  <a href="{{ url_for('job_match', report_id=m.report_id) }}" class="btn btn-sm">Match another job post</a>
+  {% if match.requirements %}{% with match_id = m.id %}{% include "_start_interview.html" %}{% endwith %}{% endif %}
+  <a href="{{ url_for('job_match', report_id=m.report_id) }}" class="btn btn-quiet btn-sm">Match another job post</a>
   {% if match.counts.claimed or match.counts.missing %}
   <a href="{{ url_for('skill_tracker') }}" class="btn btn-quiet btn-sm">Track these skills</a>
   {% endif %}
   <a href="/history" class="btn btn-quiet btn-sm">← Back to history</a>
   <form method="POST" action="{{ url_for('delete_match', match_id=m.id) }}" class="inline-form"
-        onsubmit="return confirm('Delete this job match? This cannot be undone.');">
+        onsubmit="return confirm('Delete this job match and its practice interviews? This cannot be undone.');">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="btn btn-danger btn-sm">Delete match</button>
   </form>

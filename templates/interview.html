@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}Interview: {{ i.job_title }} — AI Career Copilot{% endblock %}
+
+{% set why = {
+  "proven": "Your resume proves this skill",
+  "claimed": "Your resume only claims this skill",
+  "missing": "Your resume doesn't name this skill",
+} %}
+
+{% macro heading(q, number) %}
+<div class="flex align-center flex-wrap gap-sm">
+  <strong>Question {{ number }} of {{ i.questions|length }}: {{ q.skill }}</strong>
+  <span class="match-tag">{{ why[q.status] }}</span>
+</div>
+{% endmacro %}
+
+{% macro talk(q) %}
+{% for t in q.turns if t.answer %}
+<p class="mt-md"><strong>{{ "Follow-up: " if not loop.first }}{{ t.question }}</strong></p>
+<p class="job-text text-secondary">{{ t.answer }}</p>
+{% endfor %}
+{% endmacro %}
+
+{% macro feedback(q) %}
+{% set shown = q.points|selectattr("quote")|list %}
+<p class="mt-md">
+  <span class="score-badge {% if shown|length == q.points|length %}score-high{% elif shown %}score-mid{% else %}score-low{% endif %}">
+    {{ shown|length }} of {{ q.points|length }} points shown
+  </span>
+</p>
+<ul class="match-list mt-sm">
+  {% for p in q.points %}
+  <li class="match-item">
+    <strong>{{ "✓" if p.quote else "✕" }} {{ p.label }}</strong>
+    {% if p.quote %}
+    <p>You said: <mark class="evidence">"{{ p.quote }}"</mark></p>
+    {% else %}
+    <p class="text-secondary">Not clear yet. {{ p.tip }}</p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if q.off_topic %}
+<div class="callout-warn">
+  <strong>You never named {{ q.skill }}.</strong> The points above may come from other work, so say clearly where {{ q.skill }} comes in.
+</div>
+{% endif %}
+{% for m in q.mistakes %}
+<div class="callout-warn">
+  <strong>Double-check this:</strong> you said "{{ m.quote }}". {{ m.why }}
+  This is the AI's opinion and it can be wrong, so look it up.
+</div>
+{% endfor %}
+{% if q.new_tools %}
+<p class="text-secondary text-sm mt-md">
+  You mentioned {{ q.new_tools|join(", ") }}, which your resume doesn't name. If you have really used it, add where.
+</p>
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+<h2>Mock interview</h2>
+<p class="text-secondary">
+  For <a href="{{ url_for('saved_match', match_id=i.match_id) }}">{{ i.job_title }}</a>,
+  started {% with when = i.created_at %}{% include "_date.html" %}{% endwith %}.
+</p>
+
+{% set s = i.summary %}
+{% if s.over %}
+<div class="card" id="feedback">
+  <h3>Interview finished</h3>
+  {% if s.answered %}
+  <p>You answered <strong>{{ s.answered }} of {{ s.total }}</strong> questions and showed <strong>{{ s.shown }} of {{ s.points }}</strong> points.</p>
+  {% if s.often_missed %}<p>What your answers left out most often: <strong>{{ s.often_missed|lower }}</strong>. Work on that first.</p>{% endif %}
+  {% else %}
+  <p>You skipped every question, so there is no feedback this time.</p>
+  {% endif %}
+  <p class="text-secondary text-sm">
+    A point counts only when your own words show it. The AI picks the words, so it can miss one or be too generous.
+    The next interview for this job asks about other skills first.
+  </p>
+</div>
+
+{% endif %}
+
+{% for q in i.questions if q.done %}
+<div class="card"{% if not s.over and loop.last and i.questions[now].turns|length == 1 %} id="feedback"{% endif %}>
+  {{ heading(q, i.questions.index(q) + 1) }}
+  {% if q.points %}
+  {{ talk(q) }}
+  {{ feedback(q) }}
+  {% else %}
+  <p class="mt-md"><strong>{{ q.turns[0].question }}</strong></p>
+  <p class="text-secondary">You skipped this question.</p>
+  {% endif %}
+</div>
+{% endfor %}
+
+{% if not s.over %}
+{% set q = i.questions[now] %}
+{% set follow_up = q.turns|length > 1 %}
+<div class="card"{% if follow_up %} id="feedback"{% endif %}>
+  {{ heading(q, now + 1) }}
+  {% if follow_up %}
+  {{ talk(q) }}
+  {{ feedback(q) }}
+  {% elif q.resume_line and q.status != "missing" and q.resume_line not in q.turns[0].question %}
+  <p class="text-secondary text-sm mt-sm">From your resume: "{{ q.resume_line }}"</p>
+  {% endif %}
+
+  {% if error %}<p class="form-error mt-md" role="alert">{{ error }}</p>{% endif %}
+  <form method="POST" action="{{ url_for('answer_question', interview_id=i.id) }}" id="answer-form" class="mt-md">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="question" value="{{ now }}">
+    <input type="hidden" name="turn" value="{{ q.turns|length }}">
+    <label for="answer" id="question" class="interview-question">{{ "Follow-up: " if follow_up }}{{ q.turns[-1].question }}</label>
+    <textarea name="answer" id="answer" required maxlength="{{ max_chars }}" style="min-height:160px;"
+              placeholder="Type what you would say out loud">{{ typed }}</textarea>
+    <p class="text-sm text-secondary mt-sm">
+      {% if q.status == "missing" %}It's fine to say you haven't used it. Say what you know, what comes close, and how you would learn it.
+      {% else %}Tell only what really happened. A good answer has a real example, your own part, how you did it and the result.{% endif %}
+    </p>
+    <div class="report-actions">
+      <button type="submit" id="answer-btn" class="btn btn-sm">Check my answer</button>
+      <button type="submit" class="btn btn-quiet btn-sm" formnovalidate
+              formaction="{{ url_for('skip_question', interview_id=i.id) }}">{{ "Skip the follow-up" if follow_up else "Skip this question" }}</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<div class="report-actions">
+  {% if s.over %}{% with match_id = i.match_id %}{% include "_start_interview.html" %}{% endwith %}{% endif %}
+  <a href="{{ url_for('interviews') }}" class="btn btn-quiet btn-sm">← All interviews</a>
+  <form method="POST" action="{{ url_for('delete_interview', interview_id=i.id) }}" class="inline-form"
+        onsubmit="return confirm('Delete this interview and its answers? This cannot be undone.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-danger btn-sm">Delete interview</button>
+  </form>
+</div>
+
+<script>
+  var form = document.getElementById("answer-form");
+  if (form) {
+    var btn = document.getElementById("answer-btn");
+    form.addEventListener("submit", function (e) {
+      if (e.submitter && e.submitter !== btn) { return; }
+      btn.disabled = true;
+      btn.textContent = "Checking your answer…";
+    });
+    window.addEventListener("pageshow", function () {
+      btn.disabled = false;
+      btn.textContent = "Check my answer";
+    });
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Mock interviews — AI Career Copilot{% endblock %}
+
+{% block content %}
+<h2>Mock interviews</h2>
+<p class="text-secondary">Pick a saved job match and answer up to five questions about the skills that job asks for.</p>
+
+{% if error %}
+<div class="card callout-error" role="alert"><p>{{ error }}</p></div>
+{% endif %}
+
+{% if not matches %}
+<div class="card">
+  <div class="empty-state">
+    <h3>No saved job matches yet</h3>
+    {% if newest_report %}
+    <p>Match your resume with a job post first. The questions come from the skills it asks for.</p>
+    <a href="{{ url_for('job_match', report_id=newest_report) }}" class="btn">Match a job post</a>
+    {% else %}
+    <p>Analyse your resume, then match it with a job post. The questions come from the skills it asks for.</p>
+    <a href="{{ url_for('dashboard') }}" class="btn">Analyse a resume</a>
+    {% endif %}
+  </div>
+</div>
+
+{% else %}
+{% if past %}
+<div class="card">
+  <h3>Your interviews ({{ past|length }})</h3>
+  <ul class="match-list">
+    {% for i in past %}
+    <li class="match-item">
+      <a href="{{ url_for('open_interview', interview_id=i.id) }}{{ '#question' if not i.summary.over }}">{{ i.job_title }}</a>
+      <p class="text-secondary text-sm">
+        {% if i.summary.over %}Finished{% else %}In progress{% endif %}
+        · {{ i.summary.answered }} of {{ i.summary.total }} answered
+        · {% with when = i.created_at %}{% include "_date.html" %}{% endwith %}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Start a new one</h3>
+  <ul class="match-list">
+    {% for m in matches %}
+    <li class="match-item">
+      <a href="{{ url_for('saved_match', match_id=m.id) }}">{{ m.job_title }}</a>
+      <p class="text-secondary text-sm">
+        Resume from report #{{ m.report_id }}
+        · {% with when = m.created_at %}{% include "_date.html" %}{% endwith %}
+      </p>
+      {% if m.result.requirements %}
+      <div class="mt-sm">{% with match_id = m.id %}{% include "_start_interview.html" %}{% endwith %}</div>
+      {% else %}
+      <p class="text-secondary text-sm">This post names no technical skills to ask about.</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

@@ -844,6 +844,8 @@ details[open] { padding-bottom: 0.5rem; }
 }
 
 .job-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.interview-question { color: var(--text-primary); font-size: 1.05rem; font-weight: 600; line-height: 1.5; }
+#feedback, #question { scroll-margin-top: 6rem; }   /* clear of the sticky header */
 
 /* ── 22. Misc utility ─────────────────────────────────────── */
 .inline-form { display: inline; margin: 0; }

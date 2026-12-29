@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ m.job_title }} — AI Career Copilot{% endblock %}
+
+{% block content %}
+<h2>Job match</h2>
+<p class="text-secondary">
+  Checked against the resume from report #{{ m.report_id }} ({{ goal }}).
+  Saved {% with when = m.created_at %}{% include "_date.html" %}{% endwith %}.
+</p>
+
+{% include "_match_result.html" %}
+
+<div class="card">
+  <details>
+    <summary>View the job post</summary>
+    <p class="job-text mt-sm">{{ m.job_text }}</p>
+  </details>
+</div>
+
+<div class="report-actions">
+  <a href="{{ url_for('job_match', report_id=m.report_id) }}" class="btn btn-sm">Match another job post</a>
+  <a href="/history" class="btn btn-quiet btn-sm">← Back to history</a>
+  <form method="POST" action="{{ url_for('delete_match', match_id=m.id) }}" class="inline-form"
+        onsubmit="return confirm('Delete this job match? This cannot be undone.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-danger btn-sm">Delete match</button>
+  </form>
+</div>
+{% endblock %}

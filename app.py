@@ -6,13 +6,13 @@ import re
 import threading
 from sqlalchemy import func
 from werkzeug.middleware.proxy_fix import ProxyFix
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask import Flask, render_template, request, redirect, session
 from db import engine, Base, SessionLocal
 from ai import analyze_resume ,analyze_resume_range, improve_resume , write_cover_letter, find_best_roles
-from job_match import match_job
+from job_match import MAX_JOB_CHARS, match_job
 import mailer
 import models
 import json
@@ -75,6 +75,32 @@ def end_old_logins():
             session.clear()
     finally:
         db.close()
+
+
+def _delete_reports(db, *conditions):
+    """Delete the reports that fit the conditions, and the job matches saved with them."""
+    ids = [row.id for row in db.query(models.Reports.id).filter(*conditions)]
+    db.query(models.JobMatch).filter(models.JobMatch.report_id.in_(ids)).delete()
+    db.query(models.Reports).filter(models.Reports.id.in_(ids)).delete()
+
+
+def _saved_matches(db, *conditions):
+    """Saved job matches that fit the conditions, newest first, ready for a template."""
+    rows = (
+        db.query(models.JobMatch)
+        .join(models.Reports, models.Reports.id == models.JobMatch.report_id)
+        .filter(*conditions)
+        .order_by(models.JobMatch.id.desc())
+        .all()
+    )
+    return [{
+        "id": m.id,
+        "report_id": m.report_id,
+        "job_title": m.job_title or "Untitled job",
+        "job_text": m.job_text or "",
+        "created_at": m.created_at,
+        "result": json.loads(m.result),
+    } for m in rows]
 
 
 # Home
@@ -213,7 +239,7 @@ def delete_all_reports():
     db = SessionLocal()
     try:
         user = db.query(models.User).filter_by(email=session["user"]).first()
-        db.query(models.Reports).filter_by(user_id=user.id).delete()
+        _delete_reports(db, models.Reports.user_id == user.id)
         # if a RoadmapItem table exists later, delete the user's rows here too
         db.commit()
     finally:
@@ -232,7 +258,7 @@ def delete_account():
         user = db.query(models.User).filter_by(email=session["user"]).first()
         if not check_password_hash(user.password, password):
             return render_template("privacy.html", error="Wrong password. Your account was not deleted.")
-        db.query(models.Reports).filter_by(user_id=user.id).delete()
+        _delete_reports(db, models.Reports.user_id == user.id)
         db.delete(user)
         db.commit()
     finally:
@@ -314,6 +340,10 @@ def history():
             .all()
         )
 
+        matches = {}
+        for m in _saved_matches(db, models.Reports.user_id == user.id):
+            matches.setdefault(m["report_id"], []).append(m)
+
         parsed_reports = []
         for r in reports:
             try:
@@ -326,6 +356,7 @@ def history():
                 "score": r.score,
                 "resume": r.resume_text or "",
                 "result": parsed_result,
+                "matches": matches.get(r.id, []),
             })
     finally:
         db.close()
@@ -348,10 +379,8 @@ def delete_report(report_id):
     try:
         user = db.query(models.User).filter_by(email=session["user"]).first()
         # only delete if the report belongs to the logged-in user
-        report = db.query(models.Reports).filter_by(id=report_id, user_id=user.id).first()
-        if report:
-            db.delete(report)
-            db.commit()
+        _delete_reports(db, models.Reports.id == report_id, models.Reports.user_id == user.id)
+        db.commit()
     finally:
         db.close()
 
@@ -450,6 +479,7 @@ def job_match(report_id):
             return redirect("/history")
         resume_text = r.resume_text or ""
         goal = r.goal or "Not recorded"
+        saved = _saved_matches(db, models.Reports.id == report_id)
     finally:
         db.close()
 
@@ -458,11 +488,84 @@ def job_match(report_id):
     if request.method == "POST":
         jd = (request.form.get("jd") or "").strip()
         if jd:
-            match = match_job(resume_text, redact_text(jd))
+            job_text = redact_text(jd)
+            match = match_job(resume_text, job_text)
+            if not match.get("error"):
+                match_id = _save_match(report_id, job_text, match)
+                if match_id:
+                    return redirect(f"/match/{match_id}")   # so a page refresh doesn't ask the AI again
         else:
             match = {"error": "Paste the job post first."}
 
-    return render_template("match.html", report_id=report_id, goal=goal, jd=jd, match=match)
+    return render_template("match.html", report_id=report_id, goal=goal, jd=jd, match=match, saved=saved)
+
+
+def _save_match(report_id, job_text, match):
+    """Save a job match and return its id, or None if that failed."""
+    db = SessionLocal()
+    try:
+        # the report may have been deleted while the AI was reading the post
+        if not db.get(models.Reports, report_id):
+            return None
+        row = models.JobMatch(
+            report_id=report_id,
+            job_title=match["job_title"],
+            job_text=job_text[:MAX_JOB_CHARS],
+            result=json.dumps(match),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+        db.add(row)
+        db.commit()
+        return row.id
+    except Exception:
+        # the page still shows the result, and says it wasn't saved
+        app.logger.exception("Could not save the job match")
+        return None
+    finally:
+        db.close()
+
+
+@app.route("/match/<int:match_id>")
+def saved_match(match_id):
+    if "user" not in session:
+        return redirect("/login")
+
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        # only open your own matches
+        found = _saved_matches(db, models.JobMatch.id == match_id, models.Reports.user_id == user.id)
+        if not found:
+            return redirect("/history")
+        report = db.get(models.Reports, found[0]["report_id"])
+        goal = report.goal or "Not recorded"
+    finally:
+        db.close()
+    return render_template("saved_match.html", m=found[0], match=found[0]["result"], goal=goal)
+
+
+@app.route("/match/<int:match_id>/delete", methods=["POST"])
+def delete_match(match_id):
+    if "user" not in session:
+        return redirect("/login")
+
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        row = (
+            db.query(models.JobMatch)
+            .join(models.Reports, models.Reports.id == models.JobMatch.report_id)
+            .filter(models.JobMatch.id == match_id, models.Reports.user_id == user.id)
+            .first()
+        )
+        if not row:
+            return redirect("/history")
+        report_id = row.report_id
+        db.delete(row)
+        db.commit()
+    finally:
+        db.close()
+    return redirect(f"/report/{report_id}/match")
 
 @app.route("/report/<int:report_id>/roles", methods=["POST"])
 @limiter.limit("5 per hour", key_func=user_or_ip)

@@ -1,24 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Job Match — AI Career Copilot{% endblock %}
 
-{% macro requirement(r) %}
-<li class="match-item">
-  <div class="flex align-center flex-wrap gap-sm">
-    <strong>{{ r.skill }}</strong>
-    <span class="match-tag">{{ "Must have" if r.must else "Nice to have" }}</span>
-  </div>
-  <p class="text-secondary text-sm">The post says: “{{ r.text }}”</p>
-  {% if r.status == "proven" %}
-  <p>{% if r.matched %}{{ r.matched }}: {% endif %}<mark class="evidence">"{{ r.evidence }}"</mark></p>
-  {% elif r.status == "claimed" %}
-  <p>{% if r.matched %}{{ r.matched }}: {% endif %}<em>"{{ r.evidence|truncate(160) }}"</em></p>
-  {% endif %}
-  {% if r.years and r.status != "missing" %}
-  <p class="text-secondary text-sm">It asks for {{ r.years }}. This check doesn't count years, so compare your dates yourself.</p>
-  {% endif %}
-</li>
-{% endmacro %}
-
 {% block content %}
 <h2>Job match</h2>
 <p class="text-secondary">Checks the resume from report #{{ report_id }} ({{ goal }}) against a job post, one requirement at a time.</p>
@@ -28,7 +10,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="jd" style="margin-top:0;">Job post</label>
     <textarea name="jd" id="jd" required style="min-height:180px;" placeholder="Paste the full job post, including its requirements">{{ jd }}</textarea>
-    <p class="text-sm text-secondary mt-sm">Emails, phone numbers and links are removed before the AI reads it. The result isn't saved.</p>
+    <p class="text-sm text-secondary mt-sm">Emails, phone numbers and links are removed before the AI reads it. The result is saved with this report.</p>
     <button type="submit" id="match-btn" class="btn mt-md">Check my resume</button>
   </form>
 </div>
@@ -39,51 +21,17 @@
 </div>
 
 {% elif match %}
-{% set total = match.requirements|length %}
-<div class="card" id="match-result">
-  <h3>{{ match.job_title or "This job" }}</h3>
-  {% if total %}
-  <p>Your resume proves <strong>{{ match.counts.proven }} of {{ total }}</strong> skill{{ "" if total == 1 else "s" }} this post asks for.</p>
-  <div class="match-counts">
-    <span class="score-badge score-high">✓ {{ match.counts.proven }} proven</span>
-    <span class="score-badge score-mid">? {{ match.counts.claimed }} claimed only</span>
-    <span class="score-badge score-low">✕ {{ match.counts.missing }} missing</span>
-  </div>
-  {% else %}
-  <p>This post names no technical skills to check.</p>
-  {% endif %}
-  <p class="text-secondary text-sm mt-md">
-    The AI picks out the requirements, so compare this list with the post.
-    {% if match.cut %}The post was long, so only its first 6,000 characters were read.{% endif %}
-  </p>
+<div class="card callout-warn" role="alert">
+  <p>This result couldn't be saved, so copy anything you need before you leave the page.</p>
 </div>
-
-{% for status, title, advice in [
-  ("proven", "✓ Proven", "A line about your work, projects or education names the skill."),
-  ("claimed", "? Claimed only", "Only your skills list, summary or headline names it. Add a line showing where you used it."),
-  ("missing", "✕ Missing", "Your resume never names it. If you have used it, add where. If not, this is a gap to work on."),
-] %}
-{% set group = match.requirements|selectattr("status", "equalto", status)|list %}
-{% if group %}
-<div class="card">
-  <h3>{{ title }} ({{ group|length }})</h3>
-  <p class="text-secondary">{{ advice }}</p>
-  <ul class="match-list">
-    {% for r in group %}{{ requirement(r) }}{% endfor %}
-  </ul>
-</div>
+{% include "_match_result.html" %}
 {% endif %}
-{% endfor %}
 
-{% if match.other %}
+{% if saved %}
 <div class="card">
-  <h3>Check these yourself ({{ match.other|length }})</h3>
-  <p class="text-secondary">Years, degrees and personal qualities can't be proven by finding a word in your resume, so they aren't counted.</p>
-  <ul>
-    {% for o in match.other %}<li>{{ o.text }}{% if not o.must %} <span class="match-tag">Nice to have</span>{% endif %}</li>{% endfor %}
-  </ul>
+  <h3>Saved matches ({{ saved|length }})</h3>
+  {% with matches = saved %}{% include "_match_list.html" %}{% endwith %}
 </div>
-{% endif %}
 {% endif %}
 
 <a href="/history" class="btn btn-quiet btn-sm">← Back to history</a>

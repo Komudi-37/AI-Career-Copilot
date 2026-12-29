@@ -1,0 +1,2 @@
+{#- `when` is in UTC. base.html rewrites it as the date where the reader is. -#}
+<time datetime="{{ when.strftime('%Y-%m-%dT%H:%M:%SZ') }}">{{ when.strftime('%d %b %Y') }}</time>

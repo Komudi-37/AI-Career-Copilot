@@ -19,13 +19,9 @@ import json
 from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash, check_password_hash
-from io import BytesIO
-from xml.sax.saxutils import escape
 from flask import send_file
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, ListFlowable, ListItem
 from privacy import redact_text
+from report_pdf import build_report_pdf
 from resume_files import ResumeFileError, read_resume
 load_dotenv()
 app = Flask(__name__)
@@ -361,12 +357,6 @@ def delete_report(report_id):
 
     return redirect("/history")
 
-def _clean(text):
-    """Make text safe for reportlab's built-in fonts (Latin-1 only) and XML."""
-    text = str(text).encode("latin-1", "replace").decode("latin-1")
-    return escape(text)
-
-
 # Download a report as PDF
 @app.route("/report/<int:report_id>/pdf")
 def download_report(report_id):
@@ -389,40 +379,7 @@ def download_report(report_id):
     finally:
         db.close()
 
-    styles = getSampleStyleSheet()
-    story = [
-        Paragraph("AI Career Copilot - Resume Analysis", styles["Title"]),
-        Paragraph(f"Target role: {_clean(goal)}", styles["Heading3"]),
-    ]
-    if score is not None:
-        story.append(Paragraph(f"Match score: {score}/100", styles["Heading3"]))
-    if data.get("score_reason"):
-        story.append(Paragraph(_clean(data["score_reason"]), styles["Italic"]))
-    story.append(Spacer(1, 12))
-
-    sections = [
-        ("Skills", "skills"),
-        ("Missing Skills", "missing_skills"),
-        ("Roadmap", "roadmap"),
-        ("Interview Questions", "interview_questions"),
-    ]
-    for title, key in sections:
-        items = data.get(key, [])
-        if not items:
-            continue
-        story.append(Paragraph(title, styles["Heading2"]))
-        story.append(ListFlowable(
-            [ListItem(Paragraph(_clean(i), styles["BodyText"])) for i in items],
-            bulletType="bullet",
-        ))
-        story.append(Spacer(1, 10))
-
-    buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, title=f"Report {report_id}",
-                            leftMargin=50, rightMargin=50, topMargin=50, bottomMargin=50)
-    doc.build(story)
-    buf.seek(0)
-
+    buf = build_report_pdf(report_id, goal, score, data)
     return send_file(buf, mimetype="application/pdf", as_attachment=True,
                      download_name=f"career-report-{report_id}.pdf")
 

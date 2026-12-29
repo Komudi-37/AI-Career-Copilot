@@ -36,3 +36,8 @@ def test_heading_without_a_blank_line_ends_the_skills_section():
 def test_bad_items_from_the_model_are_ignored():
     assert verify_evidence(RESUME, ["Flask", None]) == []
     assert verify_evidence(RESUME, None) == []
+
+
+def test_labels_in_a_skills_table_are_not_skills():
+    resume = "Skills\nLanguages\nPython, SQL\nFrameworks & Libraries\nFlask\nWeb Technologies\nHTML\nTools\nDocker"
+    assert find_unsupported_skills(resume) == ["Python", "SQL", "Flask", "HTML", "Docker"]

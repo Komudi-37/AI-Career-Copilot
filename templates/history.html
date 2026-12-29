@@ -123,6 +123,13 @@
     </ul>
   </details>
 
+  {% if r.matches %}
+  <details>
+    <summary>Job matches ({{ r.matches|length }})</summary>
+    {% with matches = r.matches %}{% include "_match_list.html" %}{% endwith %}
+  </details>
+  {% endif %}
+
   <div class="report-actions">
     <a href="/report/{{ r.id }}/pdf" class="btn btn-quiet btn-sm">Download PDF</a>
 
@@ -143,7 +150,7 @@
     </form>
 
     <form method="POST" action="/delete/{{ r.id }}" class="inline-form"
-          onsubmit="return confirm('Delete this report? This cannot be undone.');">
+          onsubmit="return confirm('Delete this report and its saved job matches? This cannot be undone.');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-danger btn-sm">Delete</button>
     </form>

@@ -1,0 +1,13 @@
+{# Links to saved job matches, `matches`. #}
+<ul class="match-list">
+  {% for m in matches %}
+  {% set total = m.result.requirements|length %}
+  <li class="match-item">
+    <a href="{{ url_for('saved_match', match_id=m.id) }}">{{ m.job_title }}</a>
+    <p class="text-secondary text-sm">
+      {% if total %}{{ m.result.counts.proven }} of {{ total }} skills proven{% else %}No technical skills to check{% endif %}
+      · {% with when = m.created_at %}{% include "_date.html" %}{% endwith %}
+    </p>
+  </li>
+  {% endfor %}
+</ul>

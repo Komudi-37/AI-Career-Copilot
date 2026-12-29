@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Skill tracker — AI Career Copilot{% endblock %}
+
+{% macro tracked(t) %}
+<li class="match-item">
+  <div class="flex align-center flex-wrap gap-sm">
+    <strong>{{ t.skill }}</strong>
+    <span class="match-tag">{{ "Must have" if t.must else "Nice to have" }}</span>
+    {% if t.jobs|length > 1 %}<span class="match-tag">{{ t.jobs|length }} jobs</span>{% endif %}
+  </div>
+  {% if t.status == "proven" %}
+  <p>{% if t.matched %}{{ t.matched }}: {% endif %}<mark class="evidence">"{{ t.evidence }}"</mark></p>
+  {% elif t.status == "claimed" %}
+  <p>{% if t.matched %}{{ t.matched }}: {% endif %}<em>"{{ t.evidence|truncate(160) }}"</em></p>
+  {% endif %}
+  <p class="text-secondary text-sm">
+    Asked for by
+    {% for job in t.jobs %}<a href="{{ url_for('saved_match', match_id=job.match_id) }}">{{ job.title }}</a>{{ ", " if not loop.last }}{% endfor %}
+    {%- if t.was %} · It was {{ "missing from" if t.was.status == "missing" else "only claimed in" }} report #{{ t.was.report_id }}{% endif %}
+  </p>
+</li>
+{% endmacro %}
+
+{% block content %}
+<h2>Skill tracker</h2>
+<p class="text-secondary">The skills your saved job matches ask for, followed until your resume proves them.</p>
+
+{% if not has_matches %}
+<div class="card">
+  <div class="empty-state">
+    <h3>No skills to track yet</h3>
+    {% if report %}
+    <p>Match your resume with a job post. Any skill it doesn't prove will be tracked here.</p>
+    <a href="{{ url_for('job_match', report_id=report.id) }}" class="btn">Match a job post</a>
+    {% else %}
+    <p>Analyse your resume, then match it with a job post. Any skill it doesn't prove will be tracked here.</p>
+    <a href="{{ url_for('dashboard') }}" class="btn">Analyse a resume</a>
+    {% endif %}
+  </div>
+</div>
+
+{% else %}
+<div class="card">
+  <form method="GET">
+    <label for="report" style="margin-top:0;">Resume to check</label>
+    <div class="flex flex-wrap gap-sm align-center">
+      <select name="report" id="report">
+        {% for r in reports %}
+        <option value="{{ r.id }}" {% if r.id == report.id %}selected{% endif %}>#{{ r.id }} · {{ r.goal or "Not recorded" }}{{ " (newest)" if loop.first }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-quiet btn-sm" style="margin:0;">Check</button>
+    </div>
+  </form>
+  {% if skills %}
+  <p class="mt-md">This resume now proves <strong>{{ counts.proven }} of {{ skills|length }}</strong> tracked skill{{ "" if skills|length == 1 else "s" }}.</p>
+  <div class="match-counts">
+    <span class="score-badge score-low">✕ {{ counts.missing }} missing</span>
+    <span class="score-badge score-mid">? {{ counts.claimed }} claimed only</span>
+    <span class="score-badge score-high">✓ {{ counts.proven }} now proven</span>
+  </div>
+  <p class="text-secondary text-sm mt-md">
+    To close a gap, add a line to your resume showing where you used the skill, then analyse the new version.
+    This check looks for the skill's name, so name it in that line.
+  </p>
+  {% else %}
+  <p class="mt-md">No gaps: this resume proves every skill your saved matches ask for.</p>
+  {% endif %}
+</div>
+
+{% for status, title, advice in [
+  ("missing", "✕ Missing", "This resume never names it. If you have used it, add where. If not, this is a gap to work on."),
+  ("claimed", "? Claimed only", "Only your skills list, summary or headline names it. Add a line showing where you used it."),
+  ("proven", "✓ Now proven", "These were gaps in a saved match. A line in this resume proves them."),
+] %}
+{% set group = skills|selectattr("status", "equalto", status)|list %}
+{% if group %}
+<div class="card">
+  <h3>{{ title }} ({{ group|length }})</h3>
+  <p class="text-secondary">{{ advice }}</p>
+  <ul class="match-list">
+    {% for t in group %}{{ tracked(t) }}{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endfor %}
+
+<div class="report-actions">
+  <a href="{{ url_for('dashboard') }}" class="btn btn-sm">Analyse a new resume</a>
+  <a href="{{ url_for('job_match', report_id=report.id) }}" class="btn btn-quiet btn-sm">Match a job post</a>
+</div>
+{% endif %}
+{% endblock %}

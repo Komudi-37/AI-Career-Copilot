@@ -23,6 +23,7 @@ from flask import send_file
 from privacy import redact_text
 from report_pdf import build_report_pdf
 from resume_files import ResumeFileError, read_resume
+from skill_tracker import track_skills
 load_dotenv()
 app = Flask(__name__)
 # Load environment variables; fails loudly if missing
@@ -566,6 +567,35 @@ def delete_match(match_id):
     finally:
         db.close()
     return redirect(f"/report/{report_id}/match")
+
+
+@app.route("/skills")
+def skill_tracker():
+    if "user" not in session:
+        return redirect("/login")
+
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        # newest first, and only your own
+        reports = (
+            db.query(models.Reports)
+            .filter_by(user_id=user.id)
+            .order_by(models.Reports.id.desc())
+            .all()
+        )
+        matches = _saved_matches(db, models.Reports.user_id == user.id)
+    finally:
+        db.close()
+
+    # check the resume they picked, or the newest one
+    picked = request.args.get("report", type=int)
+    report = next((r for r in reports if r.id == picked), reports[0] if reports else None)
+    skills = track_skills(report.resume_text or "", matches) if matches else []
+    counts = {s: sum(t["status"] == s for t in skills) for s in ("proven", "claimed", "missing")}
+    return render_template("skills.html", reports=reports, report=report, skills=skills,
+                           counts=counts, has_matches=bool(matches))
+
 
 @app.route("/report/<int:report_id>/roles", methods=["POST"])
 @limiter.limit("5 per hour", key_func=user_or_ip)

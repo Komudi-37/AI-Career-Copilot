@@ -58,6 +58,8 @@
                class="{% if request.path == '/dashboard' %}nav-active{% endif %}">Dashboard</a>
             <a href="{{ url_for('history') }}"
                class="{% if request.path == '/history' %}nav-active{% endif %}">History</a>
+            <a href="{{ url_for('skill_tracker') }}"
+               class="{% if request.path == '/skills' %}nav-active{% endif %}">Skills</a>
             <a href="{{ url_for('privacy') }}"
                class="{% if request.path == '/privacy' %}nav-active{% endif %}">Privacy</a>
             <a href="{{ url_for('logout') }}" class="btn-quiet btn btn-sm">Logout</a>

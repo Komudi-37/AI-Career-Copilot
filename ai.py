@@ -82,6 +82,8 @@ def friendly_error(e):
     if isinstance(e, requests.exceptions.RequestException):
         return "The AI service couldn't be reached. Please try again in a few minutes."
     status = str(e)[:4]                      # call_gemini starts its errors with "429: "
+    if status == "429:" and "per day" in str(e):
+        return "The AI has reached its limit for today. Please try again tomorrow."
     if status == "429:":
         return "The AI is busy right now. Please wait a minute and try again."
     if status in ("401:", "403:"):

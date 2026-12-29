@@ -1,0 +1,30 @@
+# Hosting setup for render.com. Render reads this file when you choose New > Blueprint.
+# Never put a password or key in this file: Render asks for the "sync: false" values itself.
+services:
+  - type: web
+    name: ai-career-copilot
+    runtime: python
+    plan: free
+    region: singapore                 # the same city as the TiDB database
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    # One worker, because the rate limits are counted in its memory. Threads let it serve
+    # other people while someone waits for the AI.
+    startCommand: gunicorn app:app --workers 1 --threads 8 --timeout 120
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: AI_DAILY_LIMIT
+        value: "25"

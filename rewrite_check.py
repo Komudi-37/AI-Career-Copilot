@@ -1,4 +1,5 @@
-"""Checks that a rewritten resume line says no more than the line it came from.
+"""Checks that a rewritten resume line says no more than the line it came from,
+and that it keeps the real numbers of that line.
 
 find_unsupported() in honesty.py looks for numbers, tools and names that are nowhere in the
 resume. That misses a line that only grew: "keen on AWS" turning into "leveraging AWS", or
@@ -157,8 +158,24 @@ def _dropped_softeners(original, new):
     return dropped
 
 
+def unbracket_numbers(original, improved):
+    """Turn "[40] staff" back into "40 staff" when the original line says 40."""
+    real = {_num_key(n) for n in NUM_RE.findall(_plain(original))} - {None}
+    return re.sub(rf"\[\s*({NUM_RE.pattern})\s*\]",
+                  lambda m: m.group(1) if _num_key(m.group(1)) in real else m.group(), improved)
+
+
+def _dropped_numbers(original, new):
+    """Numbers of the original line that `new` lost. "3 students" may become "three students"."""
+    kept = {_num_key(n) for n in NUM_RE.findall(new)}
+    stems = {_stem(w) for w in WORD_RE.findall(new)}
+    spelled = {n for row in SAME_STEMS if row & stems for n in row if n.isdigit()}
+    return [n.strip(",") for n in dict.fromkeys(NUM_RE.findall(original))
+            if _num_key(n) not in kept | spelled]
+
+
 def find_stretches(resume, original, improved):
-    """Return short notes on what `improved` claims beyond the `original` line."""
+    """Return short notes on what `improved` adds to the `original` line, or loses from it."""
     resume, original = _plain(resume), _plain(original)
     new = re.sub(r"\[[^\]]*\]", " | ", _plain(improved))       # placeholders are allowed
     notes = []
@@ -187,4 +204,5 @@ def find_stretches(resume, original, improved):
     phrases = _new_phrases(source, _without_tools(new, filler=" | "))
     notes += [f"adds “{p}”" for p in dict.fromkeys(phrases)]
     notes += [f"drops “{s}”" for s in _dropped_softeners(original, new)]
+    notes += [f"drops the number “{n}”" for n in _dropped_numbers(original, new)]
     return notes

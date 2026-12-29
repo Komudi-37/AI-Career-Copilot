@@ -8,7 +8,7 @@ import ai
 import models
 from db import SessionLocal
 from honesty import without_skills
-from rewrite_check import find_stretches
+from rewrite_check import find_stretches, unbracket_numbers
 
 RESUME = """Riya Kapoor
 Bhopal, Madhya Pradesh | [EMAIL] | [PHONE]
@@ -151,7 +151,39 @@ def test_pages_show_the_warnings(user, monkeypatch):
     _fake_ai(monkeypatch, {"rewrites": [GOOD, BAD]}, RuntimeError("rate limit"),
              {"roles": [{"title": "Backend Engineer", "fit_score": 70, "why": "w"}]})
     page = user.post(f"/report/{report_id}/improve").get_data(as_text=True)
-    assert page.count("May say more than your resume does") == 1
-    assert page.count("No added claims found") == 1
+    assert page.count("Differs from your resume") == 1
+    assert page.count("No added claims or lost numbers found") == 1
     page = " ".join(user.post(f"/report/{report_id}/roles").get_data(as_text=True).split())
     assert "Not counted in these scores:</strong> Django, Docker." in page
+
+
+# These are real answers from the live app too
+@pytest.mark.parametrize("original, improved, dropped", [
+    (API, "Implemented REST API endpoints in Flask for an order tracking app used by [40] staff.", ["8"]),
+    (TESTS, "Added tests with pytest and resolved bugs before release.", ["35", "14"]),
+    (QUERIES, "Created MySQL queries for a weekly sales report, reducing its run time from [50] to [12] seconds.", []),
+    (GIT, "Used Git branches and pull requests with a team of three students.", []),
+])
+def test_lost_numbers_are_reported(original, improved, dropped):
+    notes = find_stretches(RESUME, original, unbracket_numbers(original, improved))
+    assert notes == [f"drops the number “{n}”" for n in dropped]
+
+
+def test_only_real_numbers_lose_their_brackets():
+    text = "Cut time from [50] to [12] seconds, saving [X%] for [90] people"
+    assert unbracket_numbers(QUERIES, text) == "Cut time from 50 to 12 seconds, saving [X%] for [90] people"
+
+
+def test_a_rewrite_that_lost_its_numbers_is_tried_again(monkeypatch):
+    bad = {"original": TESTS, "improved": "Added tests with pytest and resolved bugs before release.", "why": "w"}
+    fixed = "Wrote [35] pytest tests and resolved [14] bugs before release."
+    prompts = _fake_ai(monkeypatch, {"rewrites": [bad]}, {"rewrites": [{"id": 0, "improved": fixed, "why": "w"}]})
+    [rw] = ai.improve_resume(RESUME, "Backend Developer")["rewrites"]
+    assert rw["improved"] == "Wrote 35 pytest tests and resolved 14 bugs before release."
+    assert rw["stretched"] == [] and "drops the number" in prompts[1]
+
+
+def test_keywords_leave_out_what_the_resume_already_names(monkeypatch):
+    _fake_ai(monkeypatch, {"rewrites": [], "keywords": [
+        "AWS", "REST", "Flask", "MySQL", "pytest", "Git", "Docker", "SQL", "Redis", "CI/CD", None]})
+    assert ai.improve_resume(RESUME, "Backend Developer")["keywords"] == ["Redis", "CI/CD"]

@@ -27,8 +27,8 @@
 
     <form method="POST">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="email" name="email" placeholder="Email address" required autocomplete="email">
-      <input type="password" name="password" placeholder="Create a password (6+ chars)" required autocomplete="new-password">
+      <input type="email" name="email" placeholder="Email address" required autocomplete="email" maxlength="100" value="{{ email }}">
+      <input type="password" name="password" placeholder="Create a password (8+ characters)" required minlength="8" autocomplete="new-password">
       <button type="submit" class="btn">Create account</button>
     </form>
 

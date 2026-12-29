@@ -28,7 +28,8 @@ AI_REPLY = {
 
 def analyse(client, monkeypatch, reply=AI_REPLY):
     monkeypatch.setattr(ai, "call_gemini", lambda prompt: json.dumps(reply))
-    return client.post("/dashboard", data={"resume": RESUME, "role": "Backend Engineer"})
+    return client.post("/dashboard", data={"resume": RESUME, "role": "Backend Engineer"},
+                       follow_redirects=True)
 
 
 def test_pages_need_a_login(client):
@@ -63,7 +64,7 @@ def test_analysis_is_checked_shown_and_saved(user, monkeypatch):
 
 def test_failed_analysis_is_not_saved(user, monkeypatch):
     page = analyse(user, monkeypatch, reply={"skills": []}).get_data(as_text=True)
-    assert "model returned no valid score" in page
+    assert "answer couldn&#39;t be read" in page
     assert "No analyses yet" in user.get("/history").get_data(as_text=True)
 
 

@@ -2,11 +2,14 @@ from sqlalchemy import Column, Integer, String, Text, ForeignKey , DateTime
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from db import Base
 
+MAX_EMAIL_CHARS = 100
+
+
 class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True)
-    email = Column(String(100), unique=True)
+    email = Column(String(MAX_EMAIL_CHARS), unique=True)
     password = Column(String(255))
     reset_token_hash = Column(String(64))
     reset_expires = Column(DateTime)

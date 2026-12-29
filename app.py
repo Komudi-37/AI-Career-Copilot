@@ -11,7 +11,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask import Flask, render_template, request, redirect, session
 from db import engine, Base, SessionLocal
-from ai import analyze_resume ,analyze_resume_range, improve_resume , write_cover_letter, find_best_roles
+from ai import analyze_resume ,analyze_resume_range, friendly_error, improve_resume , write_cover_letter, find_best_roles
 from job_match import MAX_JOB_CHARS, match_job
 import interview
 import mailer
@@ -127,16 +127,16 @@ def signup():
         if request.method == "POST":
             email = (request.form.get("email") or "").strip().lower()
             password = request.form.get("password") or ""
-            if not EMAIL_OK.match(email) or len(email) > 254:
-                return render_template("signup.html", error="Enter a valid email address.")
+            if not EMAIL_OK.match(email) or len(email) > models.MAX_EMAIL_CHARS:
+                return render_template("signup.html", email=email, error="Enter a valid email address.")
             if len(password) < 8:
-                return render_template("signup.html", error="Use at least 8 characters for the password.")
+                return render_template("signup.html", email=email, error="Use at least 8 characters for the password.")
             if db.query(models.User).filter(func.lower(models.User.email) == email).first():
-                return render_template("signup.html", error="An account with this email already exists")
+                return render_template("signup.html", email=email, error="An account with this email already exists")
             user = models.User(email=email, password=generate_password_hash(password))
             db.add(user)
             db.commit()
-            return redirect("/login")
+            return redirect("/login?created=1")
         return render_template("signup.html")
     finally:
         db.close()
@@ -157,8 +157,8 @@ def login():
                 session["stamp"] = _password_stamp(user)
                 session.permanent = True        # applies the 12-hour lifetime
                 return redirect("/dashboard")
-            return render_template("login.html", error="Invalid email or password")
-        return render_template("login.html")
+            return render_template("login.html", email=email, error="Invalid email or password")
+        return render_template("login.html", created=request.args.get("created") == "1")
     finally:
         db.close()
 
@@ -284,8 +284,12 @@ def dashboard():
 
     result = None
     report_id = None
+    user_goal = ""
+    resume_text = ""
+    if request.method == "GET" and request.args.get("report"):
+        report_id, result = _saved_result(request.args.get("report", type=int))
     if request.method == "POST":
-        user_goal = request.form.get("role")
+        user_goal = (request.form.get("role") or "").strip()
         resume_text = request.form.get("resume")
         file = request.files.get("file")
 
@@ -296,6 +300,8 @@ def dashboard():
                 result = {"error": str(e)}
         elif not (resume_text or "").strip():
             result = {"error": "Paste your resume text or upload a PDF or DOCX file."}
+        if not user_goal and not result:
+            result = {"error": "Enter the role you are aiming for."}
 
         if resume_text and user_goal and not result:
             try:
@@ -326,12 +332,27 @@ def dashboard():
                         report_id = report.id
                     finally:
                         db.close()
-            except Exception as e:
+            except Exception:
                 import traceback
                 traceback.print_exc()
-                result = {"error": f"AI error: {e}"}
+                result = {"error": "Something went wrong and the analysis wasn't saved. Please try again."}
 
-    return render_template("dashboard.html", user=session["user"], result=result, report_id=report_id)
+        if report_id:
+            return redirect(f"/dashboard?report={report_id}#result")   # so a page refresh doesn't ask the AI again
+
+    return render_template("dashboard.html", user=session["user"], result=result, report_id=report_id,
+                           typed_role=user_goal, typed_resume=resume_text or "")
+
+
+def _saved_result(report_id):
+    """(id, result) of one of the logged-in user's own reports, or (None, None)."""
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter_by(email=session["user"]).first()
+        r = db.query(models.Reports).filter_by(id=report_id, user_id=user.id).first()
+        return (r.id, json.loads(r.result)) if r else (None, None)
+    finally:
+        db.close()
 
 # History
 @app.route("/history")
@@ -764,7 +785,7 @@ def answer_question(interview_id):
                 questions[now], redact_text(typed), found["resume_text"], found["job_text"])
         except Exception as e:
             app.logger.exception("Could not check an interview answer")
-            error = f"Your answer couldn't be checked, so it isn't saved yet. Try again in a moment. ({e})"
+            error = f"Your answer couldn't be checked, so it isn't saved yet. {friendly_error(e)}"
     if error:
         return render_template("interview.html", i=found, now=now, error=error, typed=typed,
                                max_chars=interview.MAX_ANSWER_CHARS)
@@ -889,6 +910,22 @@ def csrf_error(e):
         "error.html",
         message="Your session expired or the form was invalid. Please go back, refresh the page and try again.",
     ), 400
+
+
+@app.errorhandler(404)
+def not_found(e):
+    return render_template("error.html", message="This page doesn't exist."), 404
+
+
+@app.errorhandler(405)
+def wrong_method(e):
+    # for example, opening the address of "Improve resume" instead of pressing the button
+    return render_template("error.html", message="This page can't be opened from its address."), 405
+
+
+@app.errorhandler(500)
+def server_error(e):
+    return render_template("error.html", message="Something went wrong on our side."), 500
 
 
 @app.errorhandler(413)

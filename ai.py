@@ -74,6 +74,23 @@ def call_gemini(prompt):
 
     raise Exception(last_error or "Unknown error calling the model")
 
+def friendly_error(e):
+    """A message for the page. The details, which can be raw JSON, go to the server log."""
+    print(f"AI call failed: {type(e).__name__}: {e}")
+    if isinstance(e, requests.exceptions.Timeout):
+        return "The AI took too long to answer. Please try again."
+    if isinstance(e, requests.exceptions.RequestException):
+        return "The AI service couldn't be reached. Please try again in a few minutes."
+    status = str(e)[:4]                      # call_gemini starts its errors with "429: "
+    if status == "429:":
+        return "The AI is busy right now. Please wait a minute and try again."
+    if status in ("401:", "403:"):
+        return "The AI service isn't set up correctly. Please contact the site owner."
+    if re.fullmatch(r"\d{3}:", status):
+        return "The AI service has a problem right now. Please try again in a few minutes."
+    return "The AI's answer couldn't be read. Please try again."
+
+
 def _norm(s):
     s = str(s).replace("…", " ").replace("...", " ")
     s = s.strip(" \"'“”‘’")
@@ -228,7 +245,7 @@ def analyze_resume(resume_text, user_goal):
             "score": 0, "score_reason": "",
             "skills": [], "skill_evidence": [], "unsupported_claims": [],
             "missing_skills": [], "roadmap": [], "interview_questions": [],
-            "error": str(e),
+            "error": friendly_error(e),
         }    
 
         
@@ -342,7 +359,7 @@ def improve_resume(resume_text, user_goal):
         data["stretched_count"] = sum(1 for rw in data["rewrites"] if rw["stretched"])
         return data
     except Exception as e:
-        return {"rewrites": [], "keywords": [], "error": str(e)}
+        return {"rewrites": [], "keywords": [], "error": friendly_error(e)}
 
 
 def find_best_roles(resume_text, user_goal=""):
@@ -392,7 +409,7 @@ def find_best_roles(resume_text, user_goal=""):
         roles.sort(key=lambda r: r["fit_score"], reverse=True)
         return {"roles": roles[:5], "not_counted": unproven}
     except Exception as e:
-        return {"roles": [], "error": str(e)}    
+        return {"roles": [], "error": friendly_error(e)}    
     
 def write_cover_letter(resume_text, user_goal, company, job_description):
     jd_part = f'Job description:\n{job_description[:4000]}' if job_description else "No job description was provided."
@@ -427,7 +444,7 @@ def write_cover_letter(resume_text, user_goal, company, job_description):
         letter = data.get("letter","").strip()
         return {"letter": letter, "unsupported": find_unsupported(resume_text, letter, allowed=f"{company} {user_goal}")}
     except Exception as e:
-        return {"letter": "", "error": str(e)}
+        return {"letter": "", "error": friendly_error(e)}
     
     
 def analyze_resume_range(resume_text, user_goal, runs=3):

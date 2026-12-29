@@ -171,7 +171,7 @@ def write_questions(resume_text, job_text, match, asked=()):
         written = {q.get("id"): q.get("question") for q in _ask_ai(prompt).get("questions") or []
                    if isinstance(q, dict) and type(q.get("id")) is int}
     except Exception as e:
-        return {"error": f"AI error: {e}"}
+        return {"error": ai.friendly_error(e)}
 
     known = f"{resume_text}\n{job_text}"
     for i, s in enumerate(skills):

@@ -231,7 +231,7 @@ def test_an_empty_answer_does_not_call_the_ai(matched, monkeypatch):
 
 def test_questions_that_could_not_be_written_are_not_saved(matched, monkeypatch):
     monkeypatch.setattr(ai, "call_gemini", lambda prompt: "not json")
-    assert "AI error" in matched.post("/match/1/interview").get_data(as_text=True)
+    assert "answer couldn&#39;t be read" in matched.post("/match/1/interview").get_data(as_text=True)
     assert saved() == []
 
 

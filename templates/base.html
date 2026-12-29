@@ -64,7 +64,7 @@
                class="{% if request.path == '/interviews' %}nav-active{% endif %}">Interviews</a>
             <a href="{{ url_for('privacy') }}"
                class="{% if request.path == '/privacy' %}nav-active{% endif %}">Privacy</a>
-            <a href="{{ url_for('logout') }}" class="btn-quiet btn btn-sm">Logout</a>
+            <a href="{{ url_for('logout') }}" class="btn-quiet btn btn-sm nav-logout">Logout</a>
           {% else %}
             <a href="{{ url_for('login') }}"
                class="btn btn-quiet btn-sm {% if request.path == '/login' %}nav-active{% endif %}">Log in</a>

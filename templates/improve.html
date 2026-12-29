@@ -26,8 +26,15 @@
       <strong>Not found in your resume:</strong> {{ t.unsupported|join(", ") }}.
       Remove or confirm before using.
     </div>
-    {% else %}
-    <p class="text-success text-sm">No unsupported facts detected (heuristic check).</p>
+    {% endif %}
+    {% if t.get("stretched") %}
+    <div class="callout-warn">
+      <strong>May say more than your resume does:</strong> {{ t.stretched|join("; ") }}.
+      Use this line only if that is true for you.
+    </div>
+    {% endif %}
+    {% if not t.get("unsupported") and not t.get("stretched") %}
+    <p class="text-success text-sm">No added claims found (automatic check, so read it before you use it).</p>
     {% endif %}
   </div>
   {% else %}

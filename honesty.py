@@ -89,15 +89,23 @@ IMPLIED_BY = {
 }
 
 
-def _without_tools(text):
-    """Swap every tool we know for a filler word, longest names first."""
+def _without_tools(text, filler="tool"):
+    """Swap every tool we know for a filler, longest names first."""
     vendor = r"(?:(?:Apache|Amazon|Google|Microsoft)\s+)?"
     for term in sorted((name for group in TERM_GROUPS for name in group), key=len, reverse=True):
         exact = CASE_SENSITIVE_TERMS.get(term)
         # leave "Chart.js" whole instead of cutting "js" out of it
         pattern = vendor + r"(?<!\.)" + _term_pattern(exact or term) + r"(?!\.\w)"
-        text = re.sub(pattern, "tool", text, flags=0 if exact else re.IGNORECASE)
+        text = re.sub(pattern, filler, text, flags=0 if exact else re.IGNORECASE)
     return text
+
+
+def without_skills(text, skills):
+    """Take the names in `skills` out of `text`, spelled exactly as given."""
+    for skill in sorted(skills, key=len, reverse=True):
+        text = re.sub(_term_pattern(skill), "", text)
+    text = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", text)          # "Git, , pytest"
+    return re.sub(r"(?m)^[ \t]*,[ \t]*|[ \t]*,[ \t]*$", "", text)
 
 
 def mentions_skill(text, skill):

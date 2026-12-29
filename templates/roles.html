@@ -14,6 +14,13 @@
   <p class="text-muted">No roles could be scored. Try again in a moment.</p>
 </div>
 {% else %}
+  {% if data.not_counted %}
+  <div class="card callout-warn">
+    <strong>Not counted in these scores:</strong> {{ data.not_counted|join(", ") }}.
+    Your resume lists {{ "it" if data.not_counted|length == 1 else "them" }} but no other line shows where you used
+    {{ "it" if data.not_counted|length == 1 else "them" }}. If you have, add that line.
+  </div>
+  {% endif %}
   {% for r in data.roles %}
   <div class="card">
     <div class="flex align-center gap-sm flex-wrap" style="margin-bottom:0.5rem;">

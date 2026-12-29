@@ -1,0 +1,6 @@
+{# A button that starts a practice interview for the match `match_id`. #}
+<form method="POST" action="{{ url_for('start_interview', match_id=match_id) }}" class="inline-form"
+      onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Writing questions…';">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="btn btn-sm">Practise interview</button>
+</form>

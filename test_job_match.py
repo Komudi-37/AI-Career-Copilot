@@ -191,7 +191,7 @@ def test_match_is_saved_and_opens_without_the_ai(user, monkeypatch):
 def test_failed_match_is_not_saved(user, monkeypatch):
     analyse(user, monkeypatch)
     monkeypatch.setattr(ai, "call_gemini", lambda prompt: "not json")
-    assert "AI error" in user.post("/report/1/match", data={"jd": "Flask"}).get_data(as_text=True)
+    assert "answer couldn&#39;t be read" in user.post("/report/1/match", data={"jd": "Flask"}).get_data(as_text=True)
     assert saved() == []
 
 

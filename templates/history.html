@@ -131,23 +131,7 @@
   {% endif %}
 
   <div class="report-actions">
-    <a href="/report/{{ r.id }}/pdf" class="btn btn-quiet btn-sm">Download PDF</a>
-
-    <form method="POST" action="/report/{{ r.id }}/improve" class="inline-form"
-          onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Working...';">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-sm">Improve resume</button>
-    </form>
-
-    <a href="/report/{{ r.id }}/match" class="btn btn-sm">Match a job post</a>
-
-    <a href="/report/{{ r.id }}/cover" class="btn btn-quiet btn-sm">Cover letter</a>
-
-    <form method="POST" action="/report/{{ r.id }}/roles" class="inline-form"
-          onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Working...';">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-quiet btn-sm">Best-fit roles</button>
-    </form>
+    {% with report_id = r.id %}{% include "_report_actions.html" %}{% endwith %}
 
     <form method="POST" action="/delete/{{ r.id }}" class="inline-form"
           onsubmit="return confirm('Delete this report and its saved job matches and interviews? This cannot be undone.');">

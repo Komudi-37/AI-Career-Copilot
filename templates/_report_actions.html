@@ -1,0 +1,18 @@
+{# What you can do with the report `report_id`. #}
+<a href="/report/{{ report_id }}/pdf" class="btn btn-quiet btn-sm">Download PDF</a>
+
+<form method="POST" action="/report/{{ report_id }}/improve" class="inline-form"
+      onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Working...';">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="btn btn-sm">Improve resume</button>
+</form>
+
+<a href="/report/{{ report_id }}/match" class="btn btn-sm">Match a job post</a>
+
+<a href="/report/{{ report_id }}/cover" class="btn btn-quiet btn-sm">Cover letter</a>
+
+<form method="POST" action="/report/{{ report_id }}/roles" class="inline-form"
+      onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Working...';">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="btn btn-quiet btn-sm">Best-fit roles</button>
+</form>

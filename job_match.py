@@ -211,4 +211,4 @@ def match_job(resume_text, job_text):
             "cut": len(job_text) > MAX_JOB_CHARS,
         }
     except Exception as e:
-        return {"error": f"AI error: {e}"}
+        return {"error": ai.friendly_error(e)}

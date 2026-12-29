@@ -9,7 +9,7 @@
   <form method="POST" enctype="multipart/form-data" id="analyse-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <textarea name="resume" placeholder="Paste your resume text here (optional if uploading a file)"></textarea>
+    <textarea name="resume" placeholder="Paste your resume text here (optional if uploading a file)">{{ typed_resume }}</textarea>
 
     <label for="file-upload" class="file-dropzone">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -19,10 +19,9 @@
       </svg>
       <span id="file-label">Upload PDF or DOCX — or drag &amp; drop</span>
     </label>
-    <input type="file" name="file" id="file-upload" class="visually-hidden" accept=".pdf,.docx"
-           onchange="document.getElementById('file-label').textContent = this.files[0] ? this.files[0].name : 'Upload PDF or DOCX — or drag & drop'">
+    <input type="file" name="file" id="file-upload" class="visually-hidden" accept=".pdf,.docx">
 
-    <input type="text" name="role" placeholder="Target role (e.g. Backend Engineer)" required style="margin-top:0.75rem;">
+    <input type="text" name="role" placeholder="Target role (e.g. Backend Engineer)" required maxlength="200" value="{{ typed_role }}" style="margin-top:0.75rem;">
 
     <label style="display:flex; align-items:center; gap:0.5rem; margin-top:0.9rem; color:var(--text-secondary); font-size:0.875rem;">
       <input type="checkbox" name="range" id="range-box">
@@ -36,12 +35,12 @@
 </div>
 
 {% if result and result.error %}
-<div class="card callout-error">
-  <p><strong>Error:</strong> {{ result.error }}</p>
+<div class="card callout-error" id="result" role="alert">
+  <p>{{ result.error }}</p>
 </div>
 
 {% elif result %}
-<div class="card">
+<div class="card" id="result">
   <h3>
     Match score &nbsp;
     {% set s = result.get("score", 0) %}
@@ -56,7 +55,7 @@
   </h3>
   <p class="text-secondary">{{ result.get("score_reason", "") }}</p>
   {% if report_id %}
-  <a href="{{ url_for('job_match', report_id=report_id) }}" class="btn btn-sm">Match a job post</a>
+  <div class="report-actions">{% include "_report_actions.html" %}</div>
   {% endif %}
   <hr>
 
@@ -118,6 +117,30 @@
         ? "Analysing 3 times… up to 2 minutes"
         : "Analysing… this can take up to a minute";
   });
+
+  var fileInput = document.getElementById("file-upload");
+  var fileLabel = document.getElementById("file-label");
+  var dropzone  = document.querySelector(".file-dropzone");
+  var fileHint  = fileLabel.textContent;
+  function showFile() { fileLabel.textContent = fileInput.files[0] ? fileInput.files[0].name : fileHint; }
+  fileInput.addEventListener("change", showFile);
+
+  // Without this, a file dropped just beside the box would open in place of the page
+  ["dragover", "drop"].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); }
+    });
+  });
+  dropzone.addEventListener("dragover", function () { dropzone.classList.add("is-dragging"); });
+  dropzone.addEventListener("dragleave", function () { dropzone.classList.remove("is-dragging"); });
+  dropzone.addEventListener("drop", function (e) {
+    dropzone.classList.remove("is-dragging");
+    if (e.dataTransfer.files.length) { fileInput.files = e.dataTransfer.files; showFile(); }
+  });
+
+  {% if result and result.error %}
+  document.getElementById("result").scrollIntoView({ block: "center" });
+  {% endif %}
 
   window.addEventListener("pageshow", function () {
     btn.disabled = false;

@@ -108,6 +108,15 @@ def without_skills(text, skills):
     return re.sub(r"(?m)^[ \t]*,[ \t]*|[ \t]*,[ \t]*$", "", text)
 
 
+def names_skill(text, skill):
+    """True if `text` names `skill` or an alias. Unlike mentions_skill, MySQL does not count as SQL."""
+    skill = " ".join(str(skill).split())
+    names = next((group for group in TERM_GROUPS if skill.lower() in group), None)
+    if names:
+        return any(_has_term(text, name) for name in names)
+    return bool(skill) and _has_term(text, skill, plural=len(skill) > 3)
+
+
 def mentions_skill(text, skill):
     """True if `text` names `skill`, one of its aliases, or a tool that implies it."""
     skill = " ".join(str(skill).split())

@@ -29,12 +29,12 @@
     {% endif %}
     {% if t.get("stretched") %}
     <div class="callout-warn">
-      <strong>May say more than your resume does:</strong> {{ t.stretched|join("; ") }}.
-      Use this line only if that is true for you.
+      <strong>Differs from your resume:</strong> {{ t.stretched|join("; ") }}.
+      Check this before you use the line.
     </div>
     {% endif %}
     {% if not t.get("unsupported") and not t.get("stretched") %}
-    <p class="text-success text-sm">No added claims found (automatic check, so read it before you use it).</p>
+    <p class="text-success text-sm">No added claims or lost numbers found (automatic check, so read it before you use it).</p>
     {% endif %}
   </div>
   {% else %}
